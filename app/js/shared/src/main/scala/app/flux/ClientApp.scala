@@ -19,25 +19,64 @@ import scala.scalajs.js.annotation.JSGlobal
 
 object ClientApp {
 
-  def main(): Unit = async {
+  def main(): Unit = {
     console.log("  Application starting")
-
-    // create stylesheet
-    //GlobalStyles.addToDocument()
 
     setUpWakeLock()
 
     val apiModule = new app.api.Module
     implicit val scalaJsApiClient = apiModule.scalaJsApiClient
-    implicit val initialDataResponse = await(logFailure(scalaJsApiClient.getInitialData()))
 
-    logExceptions {
-      implicit val globalModule = new ClientAppModule()
+    loadInitialDataAndMount()
+  }
 
-      setUpGamepad()
+  private def loadInitialDataAndMount()(implicit scalaJsApiClient: app.api.ScalaJsApiClient): Unit = {
+    renderLoading()
+    logFailure(scalaJsApiClient.getInitialData()).onComplete {
+      case scala.util.Success(initialDataResponse) =>
+        logExceptions {
+          implicit val initialData = initialDataResponse
+          implicit val globalModule = new ClientAppModule()
 
-      // tell React to render the router in the document body
-      globalModule.router().renderIntoDOM(dom.document.getElementById("root"))
+          setUpGamepad()
+
+          // tell React to render the router in the document body
+          globalModule.router().renderIntoDOM(dom.document.getElementById("root"))
+        }
+      case scala.util.Failure(_) =>
+        renderStartupError(() => loadInitialDataAndMount())
+    }
+  }
+
+  private def renderLoading(): Unit = logExceptions {
+    val root = dom.document.getElementById("root")
+    if (root != null) {
+      root.innerHTML = """<div class="loading"><div class="loading-message">Loading....</div></div>"""
+    }
+  }
+
+  private def renderStartupError(onRetry: () => Unit): Unit = logExceptions {
+    val root = dom.document.getElementById("root")
+    if (root != null) {
+      root.innerHTML = ""
+      val container = dom.document.createElement("div")
+      container.setAttribute("class", "loading")
+      container.setAttribute("style", "padding: 40px 20px;")
+
+      val alert = dom.document.createElement("div")
+      alert.setAttribute("class", "alert alert-danger")
+      alert.setAttribute("style", "max-width: 420px; margin: 0 auto 20px auto; font-size: 16px;")
+      alert.textContent = "Could not connect to the quiz server. Please check your connection and try again."
+
+      val retryButton = dom.document.createElement("button")
+      retryButton.setAttribute("type", "button")
+      retryButton.setAttribute("class", "btn btn-primary btn-lg")
+      retryButton.textContent = "Retry"
+      retryButton.addEventListener("click", (_: Event) => onRetry())
+
+      container.appendChild(alert)
+      container.appendChild(retryButton)
+      root.appendChild(container)
     }
   }
 
