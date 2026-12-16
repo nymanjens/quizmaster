@@ -16,6 +16,7 @@ import hydro.models.modification.EntityModification
 
 import scala.collection.immutable.Seq
 import scala.collection.mutable
+import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
 final class SoundEffectController(implicit
@@ -95,7 +96,13 @@ final class SoundEffectController(implicit
         )
 
         println(s"  Playing ${soundEffect.filepath}..")
-        audio.play()
+        val playPromise = audio.play()
+        if (!js.isUndefined(playPromise) && playPromise != null) {
+          playPromise.toFuture.failed.foreach { err =>
+            println(s"  Could not play ${soundEffect.filepath}: $err")
+            soundsPlaying.remove(soundEffect)
+          }
+        }
       }
     }
   }
