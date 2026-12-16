@@ -297,6 +297,7 @@ final class TeamControllerView(implicit
           quizState: QuizState,
           router: RouterContext,
       ): VdomElement = {
+        val questionKey = s"${quizState.roundIndex}-${quizState.questionIndex}"
         <.span(
           <.div(
             ^.className := "team-name",
@@ -307,7 +308,8 @@ final class TeamControllerView(implicit
           chooseOtherTeamLink(),
           quizState.maybeQuestion match {
             case Some(question) if showSubmissionForm(question) =>
-              <.span(
+              <.div(
+                ^.key := s"question-form-$questionKey",
                 <.div(^.className := "question", question.textualQuestion),
                 question match {
                   case q: Question.OrderItems      => orderItemsForm(q)
@@ -386,7 +388,7 @@ final class TeamControllerView(implicit
                 Some(true)
 
               <.li(
-                ^.key := choice,
+                ^.key := s"choice-${answerBullet.answerIndex}-$choice",
                 Bootstrap.Button(
                   variant = if (thisChoiceWasChosen) Variant.primary else Variant.default
                 )(
