@@ -358,12 +358,49 @@ table.table-bordered {
     color: #555;
   }
 
-  .choose-other-team {
-    margin-bottom: 30px;
+  .team-header {
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eee;
   }
+
+  .choose-other-team {
+    margin-top: 6px;
+    margin-bottom: 0;
+    font-size: 14px;
+  }
+
   .team-name {
-    font-size: 21px;
+    font-size: 22px;
     font-weight: bold;
+    line-height: 1.3;
+
+    .team-score-badge {
+      font-size: 13px;
+      padding: 4px 8px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+  }
+
+  .waiting-status {
+    padding: 24px 16px;
+    background-color: #f8f9fa;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    text-align: center;
+
+    .waiting-context {
+      font-weight: 600;
+      color: #337ab7;
+      margin-bottom: 8px;
+      font-size: 16px;
+    }
+
+    .waiting-message {
+      font-size: 16px;
+      color: #555;
+    }
   }
   .question {
     font-size: 17px;

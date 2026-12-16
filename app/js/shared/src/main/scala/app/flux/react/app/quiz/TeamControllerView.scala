@@ -5,6 +5,7 @@ import hydro.jsfacades.ReactBeautifulDnd
 import hydro.jsfacades.ReactBeautifulDnd.OnDragEndHandler
 import app.api.ScalaJsApiClient
 import app.common.AnswerBullet
+import app.common.FixedPointNumber
 import app.common.LocalStorageClient
 import app.flux.action.AppActions
 import app.flux.controllers.SoundEffectController
@@ -366,12 +367,20 @@ final class TeamControllerView(implicit
         val questionKey = s"${quizState.roundIndex}-${quizState.questionIndex}"
         <.span(
           <.div(
-            ^.className := "team-name",
-            team.name,
-            " ",
-            TeamIcon(team),
+            ^.className := "team-header",
+            <.div(
+              ^.className := "team-name",
+              team.name,
+              " ",
+              TeamIcon(team),
+              " ",
+              Bootstrap.Label(Variant.info)(
+                ^.className := "team-score-badge",
+                formatScore(team.score),
+              ),
+            ),
+            chooseOtherTeamLink(),
           ),
-          chooseOtherTeamLink(),
           quizState.maybeQuestion match {
             case Some(question) if showSubmissionForm(question) =>
               <.div(
@@ -393,8 +402,33 @@ final class TeamControllerView(implicit
                 submissionsSummaryTable(selectedTeamId = Some(team.id)),
               )
             case _ =>
-              <.span(i18n("app.waiting-for-the-next-question"))
+              waitingStatus(quizState)
           },
+        )
+      }
+
+      private def formatScore(score: FixedPointNumber): String = {
+        if (score == FixedPointNumber(1)) i18n("app.1-point")
+        else i18n("app.n-points", score.toString)
+      }
+
+      private def waitingStatus(quizState: QuizState): VdomElement = {
+        <.div(
+          ^.className := "waiting-status",
+          <<.ifThen(!quizState.quizIsBeingSetUp && !quizState.quizHasEnded) {
+            <.div(
+              ^.className := "waiting-context",
+              i18n("app.round-i-of-n", quizState.roundIndex + 1, quizConfig.rounds.size),
+              s": ${quizState.round.name}",
+              <<.ifThen(quizState.maybeQuestion.isDefined) {
+                <.span(
+                  " • ",
+                  i18n("app.question-i-of-n", quizState.questionIndex + 1, quizState.round.questions.size),
+                )
+              },
+            )
+          },
+          <.div(^.className := "waiting-message", i18n("app.waiting-for-the-next-question")),
         )
       }
 
