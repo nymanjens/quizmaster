@@ -55,6 +55,7 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
 
     private val connectTimeoutMs: Double = 6000.0
     private val heartbeatTimeoutMs: Double = 8000.0
+    private val wakeReconnectGraceMs: Double = 2000.0
     private val wakeStalenessThresholdMs: Double = 4000.0
     private val backwardClockJumpToleranceMs: Double = -2000.0
 
@@ -101,14 +102,17 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
         case None =>
           println(s"  [$name] Wake event ($reason) while disconnected. Reconnecting immediately.")
           reconnectNow()
-        case Some(ws) if !ws.isOpen =>
-          println(s"  [$name] Wake event ($reason) while socket not open. Restarting connection.")
+        case Some(ws) if !ws.isOpen && isStale(lastStartToOpenMs, wakeReconnectGraceMs) =>
+          println(s"  [$name] Wake event ($reason) while socket stuck connecting. Restarting connection.")
           reconnectNow()
-        case Some(_) if isStale(lastPacketTimeMs, wakeStalenessThresholdMs) =>
+        case Some(ws)
+            if ws.isOpen &&
+              isStale(lastPacketTimeMs, wakeStalenessThresholdMs) &&
+              isStale(lastStartToOpenMs, wakeStalenessThresholdMs) =>
           println(s"  [$name] Wake event ($reason) with stale connection. Restarting connection.")
           reconnectNow()
         case Some(_) =>
-        // Connection is open and recently received a packet
+        // Connection is already freshly connecting or open with recent activity
       }
     }
 
