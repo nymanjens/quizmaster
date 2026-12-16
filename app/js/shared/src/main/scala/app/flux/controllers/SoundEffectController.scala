@@ -24,11 +24,11 @@ final class SoundEffectController(implicit
 ) {
   private var currentPage: Page = _
   private val soundsPlaying: mutable.Set[SoundEffect] = mutable.Set()
+  private val preloadedEffects: mutable.Set[SoundEffect] = mutable.Set()
   // Keep a reference to preloaded media to avoid garbage collection cleaning it up
   private val preloadedAudios: mutable.Buffer[Audio] = mutable.Buffer()
 
   dispatcher.registerPartialSync(dispatcherListener)
-  preloadMedia()
 
   // **************** Public API ****************//
   def playNewSubmission(): Unit = playSoundEffect(SoundEffect.NewSubmission)
@@ -59,6 +59,7 @@ final class SoundEffectController(implicit
   private def dispatcherListener: PartialFunction[Action, Unit] = {
     case StandardActions.SetPageLoadingState( /* isLoading = */ _, currentPage) =>
       this.currentPage = currentPage
+      preloadMediaForCurrentPage()
   }
 
   private def canPlaySoundEffectsOnThisPage(soundEffect: SoundEffect): Boolean = {
@@ -107,11 +108,17 @@ final class SoundEffectController(implicit
     }
   }
 
-  def preloadMedia(): Unit = {
-    println(s"  Preloading sound effects...")
-    for (soundEffect <- SoundEffect.all) {
-      val audio = new Audio(soundEffect.filepath)
-      preloadedAudios.append(audio)
+  private def preloadMediaForCurrentPage(): Unit = logExceptions {
+    val effectsToPreload = SoundEffect.all.filter { soundEffect =>
+      canPlaySoundEffectsOnThisPage(soundEffect) && !preloadedEffects.contains(soundEffect)
+    }
+    if (effectsToPreload.nonEmpty) {
+      println(s"  Preloading ${effectsToPreload.size} sound effect(s)...")
+      for (soundEffect <- effectsToPreload) {
+        preloadedEffects.add(soundEffect)
+        val audio = new Audio(soundEffect.filepath)
+        preloadedAudios.append(audio)
+      }
     }
   }
 
