@@ -15,7 +15,13 @@ object MobileUtils {
 
     val stringToTest = userAgent orElse vendor orElse opera getOrElse ""
 
-    stringContainsAnyOf(
+    val maxTouchPoints = {
+      val raw = navigator.asInstanceOf[js.Dynamic].maxTouchPoints
+      if (js.isUndefined(raw) || raw == null) 0 else raw.asInstanceOf[Int]
+    }
+    val isIpadOs = stringToTest.toLowerCase.contains("macintosh") && maxTouchPoints > 1
+
+    isIpadOs || stringContainsAnyOf(
       haystack = stringToTest,
       needles = Seq("android", "blackberry", "iphone", "ipad", "ipod", "opera mini", "iemobile", "wpdesktop"),
     )
@@ -26,7 +32,7 @@ object MobileUtils {
   }
 
   private def maybeAsString(value: js.Any): Option[String] = {
-    if (js.isUndefined(value)) {
+    if (js.isUndefined(value) || value == null) {
       None
     } else {
       Some(value.asInstanceOf[String])

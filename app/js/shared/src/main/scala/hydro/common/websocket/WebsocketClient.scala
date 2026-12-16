@@ -11,22 +11,30 @@ import org.scalajs.dom.Event
 import org.scalajs.dom.MessageEvent
 import org.scalajs.dom.WebSocket
 
-import scala.concurrent.Future
-import scala.concurrent.Promise
 import scala.scalajs.js.typedarray._
 import scala.scalajs.js.typedarray.ArrayBuffer
 
-final class WebsocketClient[T](name: String, jsWebsocket: WebSocket)(implicit
-    typeSpecificConversion: TypeSpecificConversion[T]
-) {
+final class WebsocketClient[T] private (
+    name: String,
+    jsWebsocket: WebSocket,
+    onClosedByClient: () => Unit,
+)(implicit typeSpecificConversion: TypeSpecificConversion[T]) {
+
+  def isOpen: Boolean = jsWebsocket.readyState == WebSocket.OPEN
 
   def send(message: T): Unit = logExceptions {
     typeSpecificConversion.send(jsWebsocket, message)
   }
 
-  def close(): Unit = {
-    jsWebsocket.onclose = (e: CloseEvent) => {}
-    jsWebsocket.close()
+  def close(): Unit = logExceptions {
+    onClosedByClient()
+    jsWebsocket.onopen = null
+    jsWebsocket.onmessage = null
+    jsWebsocket.onerror = null
+    jsWebsocket.onclose = null
+    if (jsWebsocket.readyState == WebSocket.CONNECTING || jsWebsocket.readyState == WebSocket.OPEN) {
+      jsWebsocket.close()
+    }
     WebsocketClient.logLine(name, "Closed WebSocket")
   }
 }
@@ -38,43 +46,45 @@ object WebsocketClient {
       onMessageReceived: T => Unit,
       onError: () => Unit = () => {},
       onClose: () => Unit = () => {},
-  )(implicit typeSpecificConversion: TypeSpecificConversion[T]): Future[WebsocketClient[T]] = {
+  )(implicit typeSpecificConversion: TypeSpecificConversion[T]): WebsocketClient[T] = {
     require(!websocketPath.startsWith("/"))
 
     logLine(name, "Opening...")
     val protocol = if (dom.window.location.protocol == "https:") "wss:" else "ws:"
     val jsWebsocket = new dom.WebSocket(s"${protocol}//${dom.window.location.host}/$websocketPath")
-    val resultPromise: Promise[WebsocketClient[T]] = Promise()
+    var closedByClient = false
+    val client = new WebsocketClient(
+      name = name,
+      jsWebsocket = jsWebsocket,
+      onClosedByClient = () => { closedByClient = true },
+    )
 
     jsWebsocket.binaryType = "arraybuffer"
     jsWebsocket.onmessage = (e: MessageEvent) =>
-      logExceptions {
+      if (!closedByClient) logExceptions {
         onMessageReceived(typeSpecificConversion.extractMessage(e))
       }
     jsWebsocket.onopen = (e: Event) =>
-      logExceptions {
-        resultPromise.success(new WebsocketClient(name, jsWebsocket))
+      if (!closedByClient) logExceptions {
         logLine(name, "Opened")
         onOpen()
       }
     jsWebsocket.onerror = (e: Event) =>
-      logExceptions {
+      if (!closedByClient) logExceptions {
         // Note: the given event turns out to be of type "error", but has an undefined message. This causes
         // ClassCastException when accessing it as a String
         val errorMessage = s"Error from WebSocket"
-        resultPromise.tryFailure(new RuntimeException(errorMessage))
         logLine(name, errorMessage)
         onError()
       }
     jsWebsocket.onclose = (e: CloseEvent) =>
-      logExceptions {
+      if (!closedByClient) logExceptions {
         val errorMessage = s"WebSocket was closed"
-        resultPromise.tryFailure(new RuntimeException(errorMessage))
         logLine(name, errorMessage)
         onClose()
       }
 
-    resultPromise.future
+    client
   }
 
   private def logLine(name: String, line: String): Unit = console.log(s"  [$name] $line")
