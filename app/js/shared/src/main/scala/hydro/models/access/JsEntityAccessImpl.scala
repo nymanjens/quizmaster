@@ -113,8 +113,11 @@ class JsEntityAccessImpl()(implicit
       logExceptions {
         require(!isCallingListeners)
         isCallingListeners = true
-        listeners.foreach(func)
-        isCallingListeners = false
+        try {
+          listeners.foreach(func)
+        } finally {
+          isCallingListeners = false
+        }
       }
     }
   }
