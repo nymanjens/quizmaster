@@ -210,6 +210,7 @@ final class TeamControllerView(implicit
         quizState: QuizState = QuizState.nullInstance,
         teams: Seq[Team] = Seq(),
         maybeTeam: Option[Team] = None,
+        orderItemsOverride: Option[(String, Seq[Question.OrderItems.Item])] = None,
     )
 
     protected class Backend($ : BackendScope[Props, State])
@@ -288,11 +289,11 @@ final class TeamControllerView(implicit
       override def render(props: Props, state: State): VdomElement = logExceptions {
         state.maybeTeam match {
           case None       => CreateTeamForm(props.router)
-          case Some(team) => controller(team, state.quizState, props.router)
+          case Some(team) => controller(state)(team, state.quizState, props.router)
         }
       }
 
-      private def controller(implicit
+      private def controller(state: State)(implicit
           team: Team,
           quizState: QuizState,
           router: RouterContext,
@@ -312,7 +313,7 @@ final class TeamControllerView(implicit
                 ^.key := s"question-form-$questionKey",
                 <.div(^.className := "question", question.textualQuestion),
                 question match {
-                  case q: Question.OrderItems      => orderItemsForm(q)
+                  case q: Question.OrderItems      => orderItemsForm(q, questionKey, state)
                   case q: Question.MultipleAnswers => multipleAnswersForm(q)
                   case q: Question.MultipleQuestions =>
                     multipleAnswersForm(q, subQuestions = q.subQuestions.map(_.question))
@@ -408,9 +409,7 @@ final class TeamControllerView(implicit
       }
 
       private def freeTextAnswerForm(
-          question: Question,
-          defaultValue: String = "",
-          textAlwaysDisabled: Boolean = false,
+          question: Question
       )(implicit
           team: Team,
           quizState: QuizState,
@@ -433,12 +432,8 @@ final class TeamControllerView(implicit
               TextInput(
                 ref = freeTextAnswerInputRef,
                 name = "answer",
-                defaultValue = defaultValue,
                 focusOnMount = true,
-                disabled = !canSubmitResponse || textAlwaysDisabled,
-                listener = { newValue =>
-                  $.forceUpdate.runNow() // To update OrderItem buttons
-                },
+                disabled = !canSubmitResponse,
                 extraTagMods = Seq(^.autoComplete := "off"),
               )
             ),
@@ -574,7 +569,11 @@ final class TeamControllerView(implicit
         )
       }
 
-      private def orderItemsForm(question: Question.OrderItems)(implicit
+      private def orderItemsForm(
+          question: Question.OrderItems,
+          questionKey: String,
+          state: State,
+      )(implicit
           team: Team,
           quizState: QuizState,
       ): VdomNode = {
@@ -585,19 +584,24 @@ final class TeamControllerView(implicit
             case SubmissionValue.FreeTextAnswer(a) => Some(a)
             case _                                 => None
           }
+        val showSubmissionCorrectness =
+          question.onlyFirstGainsPoints || question.answerIsVisible(quizState.questionProgressIndex)
         val items =
-          maybeOrderItemsFromTextInput(question) orElse
-            maybeCurrentSubmissionText.map(_.map(question.itemFromCharacterCode)) getOrElse
-            question.itemsInAlphabeticalOrder
+          state.orderItemsOverride
+            .collect { case (`questionKey`, overrideItems) => overrideItems }
+            .orElse(
+              maybeCurrentSubmissionText
+                .filter(question.isValidAnswerString)
+                .map(_.map(question.itemFromCharacterCode))
+            )
+            .getOrElse(question.itemsInAlphabeticalOrder)
+        val currentOrderString = items.map(question.toCharacterCode).mkString
+        val alreadySubmittedThisOrder = maybeCurrentSubmissionText.contains(currentOrderString)
 
         <.div(
-          freeTextAnswerForm(
-            question,
-            defaultValue = items.map(question.toCharacterCode).mkString,
-            textAlwaysDisabled = true,
-          ),
+          ^.className := "order-items-form",
           if (canSubmitResponse) {
-            ReactBeautifulDnd.DragDropContext(onDragEndHandler = onDragEndHandler(items, question))(
+            ReactBeautifulDnd.DragDropContext(onDragEndHandler = onDragEndHandler(items, questionKey))(
               ReactBeautifulDnd.Droppable(droppableId = "droppable") { (provided, snapshot) =>
                 <.ul(
                   ^.className := "order-items-answer-buttons",
@@ -625,7 +629,7 @@ final class TeamControllerView(implicit
               }
             )
           } else {
-            <<.ifDefined(maybeCurrentSubmissionText) { submissionText =>
+            <<.ifDefined(maybeCurrentSubmissionText.filter(question.isValidAnswerString)) { submissionText =>
               val submittedItems = submissionText.map(question.itemFromCharacterCode)
               <.ul(
                 ^.className := "order-items-answer-buttons",
@@ -642,11 +646,43 @@ final class TeamControllerView(implicit
               )
             }
           },
+          <.div(
+            ^.className := "order-items-submit",
+            Bootstrap.Button(Variant.primary, Size.sm, tpe = "button")(
+              ^.disabled := !canSubmitResponse || alreadySubmittedThisOrder,
+              ^.onClick --> submitResponse(SubmissionValue.FreeTextAnswer(currentOrderString)),
+              i18n("app.submit"),
+            ),
+          ),
+          <<.ifDefined(maybeCurrentSubmissionText) { currentSubmissionText =>
+            val formattedSubmission =
+              if (question.isValidAnswerString(currentSubmissionText)) {
+                currentSubmissionText
+                  .map(question.itemFromCharacterCode)
+                  .map(item => s"${question.toCharacterCode(item)}/ ${item.item}")
+                  .mkString(" → ")
+              } else {
+                currentSubmissionText
+              }
+            <.div(
+              ^.className := "you-submitted",
+              i18n("app.you-submitted"),
+              ": ",
+              <.span(
+                ^^.ifThen(showSubmissionCorrectness) {
+                  ^.className := (if (maybeCurrentSubmission.get.isCorrectAnswer == Some(true)) "correct"
+                                  else "incorrect")
+                },
+                formattedSubmission,
+              ),
+            )
+          },
         )
       }
+
       private def onDragEndHandler(
           items: Seq[Question.OrderItems.Item],
-          question: Question.OrderItems,
+          questionKey: String,
       ): OnDragEndHandler = { (sourceIndex, maybeDestinationIndex) =>
         if (maybeDestinationIndex.isDefined) {
           val destinationIndex = maybeDestinationIndex.get
@@ -658,19 +694,7 @@ final class TeamControllerView(implicit
             resultBuilder.toVector
           }
 
-          val newAnswerString = newItems.map(question.toCharacterCode).mkString
-          freeTextAnswerInputRef.apply().setValue(newAnswerString)
-        }
-      }
-
-      private def maybeOrderItemsFromTextInput(
-          question: Question.OrderItems
-      ): Option[Seq[Question.OrderItems.Item]] = {
-        val answerString = freeTextAnswerInputRef.apply().valueOrDefault
-        if (answerString != null && question.isValidAnswerString(answerString)) {
-          Some(answerString.map(question.itemFromCharacterCode))
-        } else {
-          None
+          $.modState(_.copy(orderItemsOverride = Some((questionKey, newItems)))).runNow()
         }
       }
 
