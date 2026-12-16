@@ -9,6 +9,8 @@ import scala.collection.mutable
 import scala.concurrent.Future
 import scala.concurrent.Promise
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
+import scala.util.Failure
+import scala.util.Success
 
 /**
  * Abstract base class for any store that exposes a single listenable state and calculates the new value of the state
@@ -80,24 +82,34 @@ abstract class AsyncEntityDerivedStateStore[State](implicit entityAccess: JsEnti
 
     stateUpdateInFlight = true
     logFailure {
-      calculateState().map { calculatedState =>
+      calculateState().transform { result =>
         stateUpdateInFlight = false
-
-        if ((pendingChangedTypes intersect relevantEntityTypes).nonEmpty) {
-          // Relevant updates arrived since the start of calculation -> recalculate
-          pendingChangedTypes = Set()
-          if (stateUpdateListeners.nonEmpty) {
-            startStateUpdate()
-          }
-        } else {
-          pendingChangedTypes = Set()
-          stateIsStale = false
-          if (_state != Some(calculatedState)) {
-            _state = Some(calculatedState)
-            invokeStateUpdateListeners()
-          }
-          staleBecomesFalseListeners.foreach(_.onStateUpdate())
+        result match {
+          case Success(calculatedState) =>
+            if ((pendingChangedTypes intersect relevantEntityTypes).nonEmpty) {
+              // Relevant updates arrived since the start of calculation -> recalculate
+              pendingChangedTypes = Set()
+              if (stateUpdateListeners.nonEmpty) {
+                startStateUpdate()
+              }
+            } else {
+              pendingChangedTypes = Set()
+              stateIsStale = false
+              if (_state != Some(calculatedState)) {
+                _state = Some(calculatedState)
+                invokeStateUpdateListeners()
+              }
+              staleBecomesFalseListeners.foreach(_.onStateUpdate())
+            }
+          case Failure(_) =>
+            // Keep stateIsStale = true so subsequent updates or listener changes can retry cleanly.
+            val hadPendingChanges = (pendingChangedTypes intersect relevantEntityTypes).nonEmpty
+            pendingChangedTypes = Set()
+            if (hadPendingChanges && stateUpdateListeners.nonEmpty) {
+              startStateUpdate()
+            }
         }
+        result.map(_ => (): Unit)
       }
     }
   }
@@ -108,8 +120,11 @@ abstract class AsyncEntityDerivedStateStore[State](implicit entityAccess: JsEnti
       if ((entityTypes intersect relevantEntityTypes).nonEmpty) {
         if (stateIsStale) {
           if (stateUpdateListeners.nonEmpty) {
-            require(stateUpdateInFlight, s"Expected stateUpdateInFlight = true")
-            pendingChangedTypes = pendingChangedTypes ++ entityTypes
+            if (stateUpdateInFlight) {
+              pendingChangedTypes = pendingChangedTypes ++ entityTypes
+            } else {
+              startStateUpdate()
+            }
           }
         } else {
           require(!stateUpdateInFlight, "stateUpdateInFlight is true but stateIsStale is false")
