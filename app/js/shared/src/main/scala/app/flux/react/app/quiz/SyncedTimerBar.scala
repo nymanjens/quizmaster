@@ -42,7 +42,13 @@ final class SyncedTimerBar(implicit
     ComponentConfig(backendConstructor = new Backend(_), initialState = State())
       .withStateStoresDependency(
         teamsAndQuizStateStore,
-        _.copy(quizState = teamsAndQuizStateStore.stateOrEmpty.quizState),
+        state => {
+          val newQuizState = teamsAndQuizStateStore.stateOrEmpty.quizState
+          state.copy(
+            quizState = newQuizState,
+            elapsedTime = newQuizState.timerState.elapsedTime(),
+          )
+        },
       )
 
   // **************** Implementation of HydroReactComponent types ****************//
@@ -87,7 +93,9 @@ final class SyncedTimerBar(implicit
 
     private def renderTimerCountingDown(props: Props, state: State): VdomElement = {
       val timeRemaining = Seq(state.maxTime - state.elapsedTime, Duration.ZERO).max
-      val timeRemainingFraction = timeRemaining / state.maxTime
+      val timeRemainingFraction =
+        if (state.maxTime.toMillis <= 0) 0.0
+        else math.max(0.0, math.min(1.0, timeRemaining / state.maxTime))
 
       <.div(
         ^.className := "synced-timer-bar",
@@ -136,10 +144,14 @@ final class SyncedTimerBar(implicit
       val doneNumberOfQuestions = precedingAndCurrentQuestion.size
       val doneMaxDuration = precedingAndCurrentQuestion.map(_.maxTime).sum
 
+      val progressFraction =
+        if (totalMaxDuration.toMillis <= 0) 0.0
+        else math.max(0.0, math.min(1.0, doneMaxDuration.toMillis * 1.0 / totalMaxDuration.toMillis))
+
       <.div(
         ^.className := "synced-timer-bar",
         Bootstrap.ProgressBar(
-          fraction = doneMaxDuration.toMillis * 1.0 / totalMaxDuration.toMillis,
+          fraction = progressFraction,
           variant = Variant.info,
           label = <.div(
             ^.className := "synced-timer-bar-label",
@@ -162,20 +174,22 @@ final class SyncedTimerBar(implicit
     override def didMount(props: Props, state: State): Callback = {
       intervalHandle = Some(
         dom.window.setInterval(
-          () => {
-            $.modState { state =>
-              if (state.timerIsEnabled) {
-                val newElapsedTime = state.timerState.elapsedTime()
-                if (state.elapsedTime < state.maxTime && newElapsedTime >= state.maxTime) {
+          () =>
+            logExceptions {
+              val currentState = $.state.runNow()
+              if (
+                currentState.timerIsEnabled &&
+                currentState.timerState.timerRunning &&
+                currentState.elapsedTime < currentState.maxTime
+              ) {
+                val newElapsedTime = currentState.timerState.elapsedTime()
+                if (newElapsedTime >= currentState.maxTime) {
                   soundEffectController.playTimerRunsOut()
                 }
-                state.copy(elapsedTime = newElapsedTime)
-              } else {
-                state
+                $.modState(_.copy(elapsedTime = newElapsedTime)).runNow()
               }
-            }.runNow()
-          },
-          /* timeout in millis */ 10,
+            },
+          /* timeout in millis */ 100,
         )
       )
 
@@ -183,6 +197,7 @@ final class SyncedTimerBar(implicit
     }
     override def willUnmount(props: Props, state: State): Callback = {
       for (handle <- intervalHandle) dom.window.clearInterval(handle)
+      intervalHandle = None
       Callback.empty
     }
 
