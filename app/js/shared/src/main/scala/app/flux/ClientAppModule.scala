@@ -38,7 +38,6 @@ final class ClientAppModule(implicit
   private val fluxStoresModule = new app.flux.stores.Module
   implicit private val globalMessagesStore = fluxStoresModule.globalMessagesStore
   implicit private val pageLoadingStateStore = fluxStoresModule.pageLoadingStateStore
-  implicit private val pendingModificationsStore = fluxStoresModule.pendingModificationsStore
   implicit private val applicationIsOnlineStore = fluxStoresModule.applicationIsOnlineStore
   implicit private val teamsAndQuizStateStore = fluxStoresModule.teamsAndQuizStateStore
   implicit private val teamInputStore = fluxStoresModule.teamInputStore

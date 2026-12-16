@@ -26,7 +26,6 @@ final class SbadminLayout(implicit
     globalMessages: GlobalMessages,
     pageLoadingSpinner: PageLoadingSpinner,
     applicationDisconnectedIcon: ApplicationDisconnectedIcon,
-    pendingModificationsCounter: PendingModificationsCounter,
     user: User,
     i18n: I18n,
     quizConfig: QuizConfig,
@@ -78,7 +77,6 @@ final class SbadminLayout(implicit
             <.ul(
               ^.className := "nav navbar-top-links navbar-right",
               applicationDisconnectedIcon(),
-              pendingModificationsCounter(),
               versionNavbar(),
               <.li(linkToPage(AppPages.TeamSelection, "Player input")),
               <.li(linkToPage(AppPages.Quiz, "Quiz view")),
@@ -112,7 +110,6 @@ final class SbadminLayout(implicit
             <.ul(
               ^.className := "nav navbar-top-links navbar-right",
               applicationDisconnectedIcon(),
-              pendingModificationsCounter(),
               versionNavbar(),
               <.li(
                 <.a(

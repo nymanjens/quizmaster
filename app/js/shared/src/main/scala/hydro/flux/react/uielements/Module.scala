@@ -18,7 +18,6 @@ final class Module(implicit
     entityAccess: JsEntityAccess,
     globalMessagesStore: GlobalMessagesStore,
     pageLoadingStateStore: PageLoadingStateStore,
-    pendingModificationsStore: PendingModificationsStore,
     applicationIsOnlineStore: ApplicationIsOnlineStore,
     teamsAndQuizStateStore: TeamsAndQuizStateStore,
     dispatcher: Dispatcher,
@@ -31,6 +30,5 @@ final class Module(implicit
   implicit lazy val globalMessages: GlobalMessages = new GlobalMessages
   implicit lazy val pageLoadingSpinner: PageLoadingSpinner = new PageLoadingSpinner
   implicit lazy val applicationDisconnectedIcon: ApplicationDisconnectedIcon = new ApplicationDisconnectedIcon
-  implicit lazy val pendingModificationsCounter: PendingModificationsCounter = new PendingModificationsCounter
   implicit lazy val sbadminLayout: SbadminLayout = new SbadminLayout()
 }

@@ -16,57 +16,18 @@ import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
 class JsEntityAccessImpl()(implicit
-    remoteDatabaseProxy: RemoteDatabaseProxy,
-    hydroPushSocketClientFactory: HydroPushSocketClientFactory,
+    remoteDatabaseProxy: RemoteDatabaseProxy
 ) extends JsEntityAccess {
 
   private var listeners: Seq[Listener] = Seq()
-  private var _pendingModifications: PendingModifications =
-    PendingModifications(Seq(), persistedLocally = false)
   private var isCallingListeners: Boolean = false
-  private val queryBlockingFutures: mutable.Buffer[Future[Unit]] = mutable.Buffer()
 
   // **************** Getters ****************//
   override def newQuery[E <: Entity: EntityType](): DbResultSet.Async[E] = {
     DbResultSet.fromExecutor(new DbQueryExecutor.Async[E] {
-      override def data(dbQuery: DbQuery[E]) = async {
-        if (queryBlockingFutures.nonEmpty) {
-          await(queryBlockingFutures.last)
-        }
-        await(remoteDatabaseProxy.queryExecutor[E]().data(dbQuery))
-      }
-      override def count(dbQuery: DbQuery[E]) = async {
-        if (queryBlockingFutures.nonEmpty) {
-          await(queryBlockingFutures.last)
-        }
-        await(remoteDatabaseProxy.queryExecutor[E]().count(dbQuery))
-      }
+      override def data(dbQuery: DbQuery[E]) = remoteDatabaseProxy.queryExecutor[E]().data(dbQuery)
+      override def count(dbQuery: DbQuery[E]) = remoteDatabaseProxy.queryExecutor[E]().count(dbQuery)
     })
-  }
-
-  override def pendingModifications = _pendingModifications
-
-  // **************** Setters ****************//
-  override def persistModifications(modifications: Seq[EntityModification]): Future[Unit] = logExceptions {
-    require(!isCallingListeners)
-
-    _pendingModifications ++= modifications
-
-    val persistResponse = remoteDatabaseProxy.persistEntityModifications(modifications)
-    val listenersInvoked = persistResponse.queryReflectsModificationsFuture flatMap { _ =>
-      invokeListenersAsync(_.modificationsAddedOrPendingStateChanged(modifications))
-    }
-
-    val queryBlockingFuture = persistResponse.queryReflectsModificationsFuture
-    queryBlockingFutures += queryBlockingFuture
-    queryBlockingFuture map { _ =>
-      queryBlockingFutures -= queryBlockingFuture
-    }
-
-    async {
-      await(persistResponse.completelyDoneFuture)
-      await(listenersInvoked)
-    }
   }
 
   // **************** Other ****************//
@@ -84,7 +45,6 @@ class JsEntityAccessImpl()(implicit
 
   override def startCheckingForModifiedEntityUpdates(): Unit = {
     remoteDatabaseProxy.startCheckingForModifiedEntityUpdates(modifications => {
-      _pendingModifications --= modifications
       invokeListenersAsync(_.modificationsAddedOrPendingStateChanged(modifications))
     })
   }
