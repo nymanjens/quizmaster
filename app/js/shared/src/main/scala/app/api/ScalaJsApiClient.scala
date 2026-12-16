@@ -9,6 +9,7 @@ import autowire._
 import boopickle.Default._
 import app.api.Picklers._
 import app.models.quiz.QuizState.Submission.SubmissionValue
+import app.models.quiz.Team
 import hydro.api.PicklableDbQuery
 import hydro.api.ScalaJsApiRequest
 import hydro.common.JsLoggingUtils.logExceptions
@@ -31,6 +32,7 @@ trait ScalaJsApiClient {
   def persistEntityModifications(modifications: Seq[EntityModification]): Future[Unit]
   def executeDataQuery[E <: Entity](dbQuery: DbQuery[E]): Future[Seq[E]]
   def executeCountQuery(dbQuery: DbQuery[_ <: Entity]): Future[Int]
+  def addOrGetTeam(uniqueName: String): Future[Team]
   def doTeamOrQuizStateUpdate(teamOrQuizStateUpdate: TeamOrQuizStateUpdate): Future[Unit]
 }
 
@@ -64,6 +66,10 @@ object ScalaJsApiClient {
     override def executeCountQuery(dbQuery: DbQuery[_ <: Entity]) = {
       val picklableDbQuery = PicklableDbQuery.fromRegular(dbQuery)
       RetryableHttpPostAutowireClient[ScalaJsApi].executeCountQuery(picklableDbQuery).call()
+    }
+
+    override def addOrGetTeam(uniqueName: String) = {
+      RetryableHttpPostAutowireClient[ScalaJsApi].addOrGetTeam(uniqueName).call()
     }
 
     override def doTeamOrQuizStateUpdate(teamOrQuizStateUpdate: TeamOrQuizStateUpdate) = {

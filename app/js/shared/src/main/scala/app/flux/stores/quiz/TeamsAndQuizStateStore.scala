@@ -69,11 +69,8 @@ final class TeamsAndQuizStateStore(implicit
   def stateOrEmpty: State = state getOrElse State.nullInstance
 
   // **************** Additional public API: Write methods **************** //
-  def addOrGetTeam(name: String): Future[Team] = async {
-    await(scalaJsApiClient.doTeamOrQuizStateUpdate(MaybeAddTeam(uniqueName = name)))
-    await(entityAccess.newQuery[Team]().data())
-      .find(t => Team.areEquivalentTeamNames(t.name, name))
-      .get
+  def addOrGetTeam(name: String): Future[Team] = {
+    scalaJsApiClient.addOrGetTeam(uniqueName = name)
   }
 
   def replaceAllEntitiesByImportString(importString: String): Future[Unit] = {

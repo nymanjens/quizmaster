@@ -32,6 +32,8 @@ trait ScalaJsApi {
 
   def executeCountQuery(dbQuery: PicklableDbQuery): Int
 
+  def addOrGetTeam(uniqueName: String): Team
+
   def doTeamOrQuizStateUpdate(teamOrQuizStateUpdate: TeamOrQuizStateUpdate): Unit
 }
 

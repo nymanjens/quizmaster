@@ -108,6 +108,31 @@ final class ScalaJsApiServerFactory @Inject() (implicit
       internal
     }
 
+    override def addOrGetTeam(uniqueName: String): Team = {
+      executeInSingleThreadAndWait {
+        addOrGetTeamInternal(uniqueName)
+      }
+    }
+
+    private def addOrGetTeamInternal(uniqueName: String): Team = {
+      val teams = fetchAllTeams()
+
+      teams.find(t => Team.areEquivalentTeamNames(t.name, uniqueName)) match {
+        case Some(existingTeam) => existingTeam
+        case None =>
+          val maxIndex = if (teams.nonEmpty) teams.map(_.index).max else -1
+          val modification = EntityModification.createAddWithRandomId(
+            Team(
+              name = uniqueName,
+              score = FixedPointNumber(0),
+              index = maxIndex + 1,
+            )
+          )
+          entityAccess.persistEntityModifications(modification)
+          modification.entity
+      }
+    }
+
     override def doTeamOrQuizStateUpdate(teamOrQuizStateUpdate: TeamOrQuizStateUpdate): Unit = {
       executeInSingleThreadAndWait {
         teamOrQuizStateUpdate match {
@@ -126,19 +151,7 @@ final class ScalaJsApiServerFactory @Inject() (implicit
             )
 
           case MaybeAddTeam(uniqueName) =>
-            val teams = fetchAllTeams()
-
-            if (!teams.exists(t => Team.areEquivalentTeamNames(t.name, uniqueName))) {
-              val maxIndex = if (teams.nonEmpty) teams.map(_.index).max else -1
-              val modification = EntityModification.createAddWithRandomId(
-                Team(
-                  name = uniqueName,
-                  score = FixedPointNumber(0),
-                  index = maxIndex + 1,
-                )
-              )
-              entityAccess.persistEntityModifications(modification)
-            }
+            addOrGetTeamInternal(uniqueName)
 
           case MaybeUpdateTeamName(teamId: Long, newName: String) =>
             val teams = fetchAllTeams()
