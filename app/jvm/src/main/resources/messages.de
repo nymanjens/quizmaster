@@ -62,19 +62,20 @@ app.totals=Summe
 app.total-from-submissions=Summe aller Antworten
 app.discretionary-points=Zusätzliche Punkte vom Quizmaster
 app.total-team-score=Gesamtpunktzahl
+app.loading=Laden
+app.offline=Offline
+app.submit=Absenden
+app.sending-data-to-server=Daten werden gesendet...
+app.sending-data-to-server-failed=Senden fehlgeschlagen
+app.enter-your-answers=Gib deine Antworten ein
 app.connection-lost-reconnecting=Verbindung verloren. Neuverbindung...
 app.reconnect=Neu verbinden
 
 ### Missing ###
 # app.first-round-help
 # app.gamepad-setup
-# app.loading
 # app.master
 # app.no-entries
-# app.offline
 # app.quiz
 # app.quiz-settings
-# app.sending-data-to-server
-# app.sending-data-to-server-failed
-# app.submit
 # app.team
