@@ -1,11 +1,10 @@
 package hydro.flux.stores
 
-import hydro.models.modification.EntityModification
+import hydro.models.modification.EntityType
 import hydro.common.JsLoggingUtils.logExceptions
 import hydro.common.JsLoggingUtils.logFailure
 import hydro.models.access.JsEntityAccess
 
-import scala.collection.immutable.Seq
 import scala.collection.mutable
 import scala.concurrent.Future
 import scala.concurrent.Promise
@@ -26,8 +25,8 @@ abstract class AsyncEntityDerivedStateStore[State](implicit entityAccess: JsEnti
   private var stateUpdateInFlight: Boolean = false
   private val staleBecomesFalseListeners: mutable.Set[StateStore.Listener] = mutable.LinkedHashSet()
 
-  /** Buffer of modifications that were added during the last update. */
-  private var pendingModifications: Seq[EntityModification] = Seq()
+  /** Entity types updated while a state calculation was already in flight. */
+  private var pendingChangedTypes: Set[EntityType.any] = Set()
 
   // **************** Public API ****************//
   override final def state: Option[State] = _state
@@ -56,7 +55,7 @@ abstract class AsyncEntityDerivedStateStore[State](implicit entityAccess: JsEnti
   // **************** Abstract methods ****************//
   protected def calculateState(): Future[State]
 
-  protected def modificationImpactsState(entityModification: EntityModification, state: State): Boolean
+  protected def relevantEntityTypes: Set[EntityType.any]
 
   // **************** StateStore hooks ****************//
   override protected final def onStateUpdateListenersChange(): Unit = {
@@ -84,14 +83,14 @@ abstract class AsyncEntityDerivedStateStore[State](implicit entityAccess: JsEnti
       calculateState().map { calculatedState =>
         stateUpdateInFlight = false
 
-        if (impactsState(pendingModifications, calculatedState)) {
-          // Relevant modifications were added since the start of calculation -> recalculate
-          pendingModifications = Seq()
+        if ((pendingChangedTypes intersect relevantEntityTypes).nonEmpty) {
+          // Relevant updates arrived since the start of calculation -> recalculate
+          pendingChangedTypes = Set()
           if (stateUpdateListeners.nonEmpty) {
             startStateUpdate()
           }
         } else {
-          pendingModifications = Seq()
+          pendingChangedTypes = Set()
           stateIsStale = false
           if (_state != Some(calculatedState)) {
             _state = Some(calculatedState)
@@ -103,21 +102,14 @@ abstract class AsyncEntityDerivedStateStore[State](implicit entityAccess: JsEnti
     }
   }
 
-  private def impactsState(modifications: Seq[EntityModification], state: State): Boolean =
-    modifications.toStream.filter(m => modificationImpactsState(m, state)).take(1).nonEmpty
-
   // **************** Inner type definitions ****************//
   private object JsEntityAccessListener extends JsEntityAccess.Listener {
-    override def modificationsAddedOrPendingStateChanged(modifications: Seq[EntityModification]): Unit = {
-      val modificationsCouldBeRelevant = _state match {
-        case None    => true
-        case Some(s) => impactsState(modifications, s)
-      }
-      if (modificationsCouldBeRelevant) {
+    override def entityTypesChanged(entityTypes: Set[EntityType.any]): Unit = {
+      if ((entityTypes intersect relevantEntityTypes).nonEmpty) {
         if (stateIsStale) {
           if (stateUpdateListeners.nonEmpty) {
             require(stateUpdateInFlight, s"Expected stateUpdateInFlight = true")
-            pendingModifications = pendingModifications ++ modifications
+            pendingChangedTypes = pendingChangedTypes ++ entityTypes
           }
         } else {
           require(!stateUpdateInFlight, "stateUpdateInFlight is true but stateIsStale is false")

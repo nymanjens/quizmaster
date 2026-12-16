@@ -6,8 +6,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 
-import app.api.ScalaJsApi.HydroPushSocketPacket
-import app.api.ScalaJsApi.HydroPushSocketPacket.EntityModificationsWithToken
 import hydro.common.GuavaReplacement.ImmutableBiMap
 import app.models.modification.EntityTypes
 import boopickle.Default._
@@ -221,17 +219,6 @@ abstract class StandardPicklers {
       }
     }
   }
-
-  implicit object HydroPushSocketHeartbeatPickler extends Pickler[HydroPushSocketPacket.Heartbeat.type] {
-    override def pickle(data: HydroPushSocketPacket.Heartbeat.type)(implicit state: PickleState): Unit = {}
-    override def unpickle(implicit state: UnpickleState): HydroPushSocketPacket.Heartbeat.type =
-      HydroPushSocketPacket.Heartbeat
-  }
-
-  implicit val hydroPushSocketPacketPickler = compositePickler[HydroPushSocketPacket]
-    .addConcreteType[EntityModificationsWithToken]
-    .addConcreteType[HydroPushSocketPacket.Heartbeat.type]
-    .addConcreteType[HydroPushSocketPacket.VersionCheck]
 
   protected def logExceptions[T](codeBlock: => T): T = {
     try {

@@ -3,7 +3,6 @@ package app.controllers
 import java.nio.charset.StandardCharsets
 
 import hydro.common.time.JavaTimeImplicits._
-import org.reactivestreams.Subscriber
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.format.DateTimeFormatter
@@ -11,11 +10,9 @@ import java.time.Duration
 import java.time.LocalDateTime
 
 import akka.stream.scaladsl.StreamConverters
-import app.api.ScalaJsApi.HydroPushSocketPacket.EntityModificationsWithToken
 import app.api.ScalaJsApiServerFactory
 import app.common.QuizAssets
 import app.models.access.JvmEntityAccess
-import app.models.quiz.QuizState
 import app.models.quiz.config.QuizConfig
 import app.models.quiz.config.QuizConfig.Question
 import app.AppVersion
@@ -25,9 +22,7 @@ import com.google.common.io.BaseEncoding
 import com.google.inject.Inject
 import hydro.common.time.Clock
 import hydro.common.ResourceFiles
-import hydro.models.modification.EntityModification
 import javax.inject.Singleton
-import org.reactivestreams.Subscription
 import play.api.i18n.I18nSupport
 import play.api.i18n.MessagesApi
 import play.api.mvc._
@@ -51,31 +46,25 @@ final class Application @Inject() (implicit
     with I18nSupport {
 
   // Print round timings
-  entityAccess.entityModificationPublisher.subscribe(new Subscriber[EntityModificationsWithToken]() {
+  {
     var lastSeenRoundIndex = -1
+    def currentTimeString: String =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(LocalDateTime.now)
 
-    override def onSubscribe(s: Subscription): Unit = {}
-    override def onNext(t: EntityModificationsWithToken): Unit = {
-      t.modifications.collect {
-        case EntityModification.Add(quizState: QuizState) =>
-          println(s"  >>>> [$currentTimeString] Started round ${quizState.roundIndex + 1}")
-          lastSeenRoundIndex = quizState.roundIndex
-          lastSeenRoundIndex = quizState.roundIndex
-        case EntityModification.Update(quizState: QuizState) =>
-          if (quizState.roundIndex != lastSeenRoundIndex) {
-            println(
-              s"  >>>> [$currentTimeString] Changed round from ${lastSeenRoundIndex + 1} to ${quizState.roundIndex + 1}"
-            )
-            lastSeenRoundIndex = quizState.roundIndex
-          }
+    entityAccess.registerSnapshotListener { snapshot =>
+      val roundIndex = snapshot.quizState.roundIndex
+      if (roundIndex != lastSeenRoundIndex) {
+        if (lastSeenRoundIndex == -1) {
+          println(s"  >>>> [$currentTimeString] Started round ${roundIndex + 1}")
+        } else {
+          println(
+            s"  >>>> [$currentTimeString] Changed round from ${lastSeenRoundIndex + 1} to ${roundIndex + 1}"
+          )
+        }
+        lastSeenRoundIndex = roundIndex
       }
     }
-    override def onError(t: Throwable): Unit = {}
-    override def onComplete(): Unit = {}
-
-    private def currentTimeString: String =
-      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(LocalDateTime.now)
-  })
+  }
 
   def quizAssets(encodedSource: String): Action[AnyContent] = Action { implicit request =>
     val assetPath =

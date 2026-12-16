@@ -5,6 +5,7 @@ import java.time.Duration
 import app.api.ScalaJsApi._
 import app.common.FixedPointNumber
 import app.models.quiz.config.QuizConfig
+import app.models.quiz.QuizState
 import app.models.quiz.QuizState.GeneralQuizSettings.AnswerBulletType
 import app.models.quiz.QuizState.Submission.SubmissionValue
 import app.models.quiz.Team
@@ -35,24 +36,21 @@ trait ScalaJsApi {
 }
 
 object ScalaJsApi {
-  type UpdateToken = String
-
   // Encrypts the server response for all regular ScalaJsApi calls
   val xorEncryptionByte: Byte = 0xbd.toByte
 
   /**
    * @param i18nMessages Maps key to the message with placeholders.
-   * @param nextUpdateToken An update token for all changes since this call
+   * @param initialSnapshot Current authoritative server snapshot of teams and quiz state.
    */
   case class GetInitialDataResponse(
       i18nMessages: Map[String, String],
-      nextUpdateToken: UpdateToken,
       quizConfig: QuizConfig,
+      initialSnapshot: HydroPushSocketPacket.StateSnapshot,
   )
 
   case class GetAllEntitiesResponse(
-      entitiesMap: Map[EntityType.any, Seq[Entity]],
-      nextUpdateToken: UpdateToken,
+      entitiesMap: Map[EntityType.any, Seq[Entity]]
   ) {
     def entityTypes: Iterable[EntityType.any] = entitiesMap.keys
     def entities[E <: Entity](entityType: EntityType[E]): Seq[E] = {
@@ -62,11 +60,13 @@ object ScalaJsApi {
 
   sealed trait HydroPushSocketPacket
   object HydroPushSocketPacket {
-    case class EntityModificationsWithToken(
-        modifications: Seq[EntityModification],
-        nextUpdateToken: UpdateToken,
+    case class StateSnapshot(
+        teams: Seq[Team],
+        quizState: QuizState,
+        serverTimeEpochMillis: Long,
+        submissionsChanged: Boolean = false,
     ) extends HydroPushSocketPacket
-    object Heartbeat extends HydroPushSocketPacket
+    case class Heartbeat(serverTimeEpochMillis: Long) extends HydroPushSocketPacket
     case class VersionCheck(versionString: String) extends HydroPushSocketPacket
   }
 

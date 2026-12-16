@@ -16,7 +16,7 @@ import hydro.common.I18n
 import hydro.flux.action.Dispatcher
 import hydro.flux.stores.AsyncEntityDerivedStateStore
 import hydro.models.access.JsEntityAccess
-import hydro.models.modification.EntityModification
+import hydro.models.modification.EntityType
 
 import scala.async.Async.async
 import scala.async.Async.await
@@ -68,11 +68,8 @@ final class SubmissionsSummaryStore(implicit
     )
   }
 
-  override protected def modificationImpactsState(
-      entityModification: EntityModification,
-      state: State,
-  ): Boolean = {
-    entityModification.entityType == SubmissionEntity.Type
+  override protected def relevantEntityTypes: Set[EntityType.any] = {
+    Set(SubmissionEntity.Type)
   }
 
   // **************** Additional public API: Read methods **************** //

@@ -34,7 +34,6 @@ import app.AppVersion
 import com.google.inject._
 import hydro.api.PicklableDbQuery
 import hydro.common.PlayI18n
-import hydro.common.UpdateTokens.toUpdateToken
 import hydro.common.time.Clock
 import hydro.common.CollectionUtils.maybeGet
 import hydro.models.access.DbQueryImplicits._
@@ -71,13 +70,11 @@ final class ScalaJsApiServerFactory @Inject() (implicit
     override def getInitialData() =
       GetInitialDataResponse(
         i18nMessages = i18n.allI18nMessages,
-        nextUpdateToken = toUpdateToken(clock.nowInstant),
         quizConfig = quizConfig,
+        initialSnapshot = entityAccess.currentSnapshot(),
       )
 
     override def getAllEntities(types: Seq[EntityType.any]) = {
-      // All modifications are idempotent so we can use the time when we started getting the entities as next update token.
-      val nextUpdateToken: UpdateToken = toUpdateToken(clock.nowInstant)
       val entitiesMap: Map[EntityType.any, Seq[Entity]] = {
         types
           .map(entityType => {
@@ -86,7 +83,7 @@ final class ScalaJsApiServerFactory @Inject() (implicit
           .toMap
       }
 
-      GetAllEntitiesResponse(entitiesMap, nextUpdateToken)
+      GetAllEntitiesResponse(entitiesMap)
     }
 
     override def persistEntityModifications(modifications: Seq[EntityModification]): Unit = {

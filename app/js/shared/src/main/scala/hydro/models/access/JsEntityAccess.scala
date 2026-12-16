@@ -1,12 +1,7 @@
 package hydro.models.access
 
-import hydro.common.Listenable
-import hydro.models.modification.EntityModification
 import hydro.models.modification.EntityType
 import hydro.models.Entity
-
-import scala.collection.immutable.Seq
-import scala.concurrent.Future
 
 trait JsEntityAccess extends EntityAccess {
 
@@ -23,7 +18,7 @@ object JsEntityAccess {
 
   trait Listener {
 
-    /** Called when remote modifications have been applied to the data backing `newQuery()`. */
-    def modificationsAddedOrPendingStateChanged(modifications: Seq[EntityModification]): Unit
+    /** Called when one or more entity types have been updated from the server. */
+    def entityTypesChanged(entityTypes: Set[EntityType.any]): Unit
   }
 }

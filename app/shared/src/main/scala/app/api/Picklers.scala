@@ -1,5 +1,6 @@
 package app.api
 
+import app.api.ScalaJsApi.HydroPushSocketPacket
 import app.common.FixedPointNumber
 import app.models.quiz.QuizState
 import app.models.quiz.QuizState.GeneralQuizSettings.AnswerBulletType
@@ -41,5 +42,11 @@ object Picklers extends StandardPicklers {
     .addConcreteType[Team]
     .addConcreteType[QuizState]
     .addConcreteType[SubmissionEntity]
+
+  implicit val hydroPushSocketPacketPickler: Pickler[HydroPushSocketPacket] =
+    compositePickler[HydroPushSocketPacket]
+      .addConcreteType[HydroPushSocketPacket.StateSnapshot]
+      .addConcreteType[HydroPushSocketPacket.Heartbeat]
+      .addConcreteType[HydroPushSocketPacket.VersionCheck]
 
 }

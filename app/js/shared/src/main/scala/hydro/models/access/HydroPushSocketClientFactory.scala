@@ -1,13 +1,10 @@
 package hydro.models.access
 
 import java.nio.ByteBuffer
-import java.time
 import java.time.Instant
 
 import app.api.ScalaJsApi.HydroPushSocketPacket
-import app.api.ScalaJsApi.HydroPushSocketPacket.EntityModificationsWithToken
-import app.api.ScalaJsApi.UpdateToken
-import boopickle.Default.Unpickle
+import app.api.ScalaJsApi.HydroPushSocketPacket.StateSnapshot
 import boopickle.Default._
 import app.api.Picklers._
 import app.AppVersion
@@ -18,12 +15,10 @@ import hydro.common.websocket.WebsocketClient
 import org.scalajs.dom
 import org.scalajs.dom.raw.Event
 import hydro.common.time.JavaTimeImplicits._
-import org.scalajs
 
 import scala.async.Async.async
 import scala.async.Async.await
 import scala.concurrent.Future
-import scala.concurrent.Promise
 import scala.concurrent.duration._
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
@@ -34,27 +29,23 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
 
   private[access] def createClient(
       name: String,
-      updateToken: UpdateToken,
-      onMessageReceived: EntityModificationsWithToken => Future[Unit],
+      onSnapshotReceived: StateSnapshot => Future[Unit],
   ): HydroPushSocketClient =
-    new HydroPushSocketClient(name, updateToken, onMessageReceived)
+    new HydroPushSocketClient(name, onSnapshotReceived)
 
   /** Returns true if a push client socket is open or if there is no reason to believe it wouldn't be able to open. */
   def pushClientsAreOnline: Listenable[Boolean] = _pushClientsAreOnline
 
   private[access] final class HydroPushSocketClient private[HydroPushSocketClientFactory] (
       name: String,
-      updateToken: UpdateToken,
-      onMessageReceived: EntityModificationsWithToken => Future[Unit],
+      onSnapshotReceived: StateSnapshot => Future[Unit],
   ) {
 
-    private val firstMessageWasProcessedPromise: Promise[Unit] = Promise()
-    private var lastUpdateToken: UpdateToken = updateToken
     private var lastStartToOpenTime: Instant = clock.nowInstant
     private var lastPacketTime: Instant = clock.nowInstant
 
     private var websocketClient: Option[Future[WebsocketClient[ByteBuffer]]] = Some(
-      openWebsocketClient(updateToken)
+      openWebsocketClient()
     )
 
     private val onlineListener: js.Function1[Event, Unit] = _ => openWebsocketIfEmpty()
@@ -63,27 +54,24 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
     dom.window.addEventListener("focus", onlineListener)
     startCheckingLastPacketTimeNotTooLongAgo()
 
-    def firstMessageWasProcessedFuture: Future[Unit] = firstMessageWasProcessedPromise.future
-
     private def openWebsocketIfEmpty() = {
       if (websocketClient.isEmpty) {
-        websocketClient = Some(openWebsocketClient(lastUpdateToken))
+        websocketClient = Some(openWebsocketClient())
       }
     }
 
-    private def openWebsocketClient(updateToken: UpdateToken): Future[WebsocketClient[ByteBuffer]] = {
+    private def openWebsocketClient(): Future[WebsocketClient[ByteBuffer]] = {
       lastStartToOpenTime = clock.nowInstant
       WebsocketClient.open[ByteBuffer](
         name = name,
-        websocketPath = s"websocket/hydropush/$updateToken/",
+        websocketPath = "websocket/hydropush/",
         onMessageReceived = bytes =>
           async {
             val packet = Unpickle[HydroPushSocketPacket].fromBytes(bytes)
             packet match {
-              case modificationsWithToken: EntityModificationsWithToken =>
-                await(onMessageReceived(modificationsWithToken))
-                firstMessageWasProcessedPromise.trySuccess((): Unit)
-              case HydroPushSocketPacket.Heartbeat => // Do nothing
+              case snapshot: StateSnapshot =>
+                await(onSnapshotReceived(snapshot))
+              case HydroPushSocketPacket.Heartbeat(_) => // Do nothing
               case HydroPushSocketPacket.VersionCheck(versionString) =>
                 if (versionString != AppVersion.versionString) {
                   println("  Detected that client version is outdated. Will reload page...")
@@ -97,9 +85,6 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
           websocketClient = None
           js.timers.setTimeout(500.milliseconds)(openWebsocketIfEmpty())
           _pushClientsAreOnline.set(false)
-          firstMessageWasProcessedPromise.tryFailure(
-            new RuntimeException(s"[$name] WebSocket was closed before first message was processed")
-          )
         },
       )
     }
