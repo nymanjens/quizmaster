@@ -169,10 +169,13 @@ final class TeamControllerView(implicit
           StateStoresDependency(
             teamsAndQuizStateStore,
             oldState => {
+              val maybeStoreState = teamsAndQuizStateStore.state
+              val storeState = teamsAndQuizStateStore.stateOrEmpty
               oldState.copy(
-                quizState = teamsAndQuizStateStore.stateOrEmpty.quizState,
-                teams = teamsAndQuizStateStore.stateOrEmpty.teams,
-                maybeTeam = teamsAndQuizStateStore.stateOrEmpty.teams.find(_.id == props.teamId),
+                hasLoadedStoreState = maybeStoreState.isDefined,
+                quizState = storeState.quizState,
+                teams = storeState.teams,
+                maybeTeam = storeState.teams.find(_.id == props.teamId),
               )
             },
           )
@@ -232,6 +235,7 @@ final class TeamControllerView(implicit
         router: RouterContext,
     )
     protected case class State(
+        hasLoadedStoreState: Boolean = false,
         quizState: QuizState = QuizState.nullInstance,
         teams: Seq[Team] = Seq(),
         maybeTeam: Option[Team] = None,
@@ -256,6 +260,7 @@ final class TeamControllerView(implicit
       override def didMount(props: Props, state: State): Callback = Callback {
         logExceptions {
           syncTimerExpiryTimeout(state.quizState)
+          maybeRedirectToRematchedTeam(props, state)
         }
       }
 
@@ -266,6 +271,7 @@ final class TeamControllerView(implicit
           currentState: State,
       ): Callback = Callback {
         logExceptions {
+          maybeRedirectToRematchedTeam(currentProps, currentState)
           if (prevState.quizState != currentState.quizState) {
             syncTimerExpiryTimeout(currentState.quizState)
             if (prevProps.teamId == currentProps.teamId) {
@@ -316,10 +322,39 @@ final class TeamControllerView(implicit
         }
       }
 
+      private def findRematchedTeam(state: State): Option[Team] = {
+        if (state.hasLoadedStoreState && state.maybeTeam.isEmpty) {
+          for {
+            savedName <- LocalStorageClient.getCurrentTeamName()
+            matchedTeam <- state.teams.find(t => Team.areEquivalentTeamNames(t.name, savedName))
+          } yield matchedTeam
+        } else {
+          None
+        }
+      }
+
+      private def maybeRedirectToRematchedTeam(props: Props, state: State): Unit = {
+        for (matchedTeam <- findRematchedTeam(state)) {
+          if (matchedTeam.id != props.teamId) {
+            props.router.setPage(AppPages.TeamController(matchedTeam.id))
+          }
+        }
+      }
+
       override def render(props: Props, state: State): VdomElement = logExceptions {
-        state.maybeTeam match {
-          case None       => CreateTeamForm(props.router)
-          case Some(team) => controller(state)(team, state.quizState, props.router)
+        if (!state.hasLoadedStoreState || findRematchedTeam(state).isDefined) {
+          <.div(
+            ^.className := "team-loading",
+            Bootstrap.FontAwesomeIcon("circle-o-notch", spin = true),
+            " ",
+            i18n("app.loading"),
+            "...",
+          )
+        } else {
+          state.maybeTeam match {
+            case None       => CreateTeamForm(props.router)
+            case Some(team) => controller(state)(team, state.quizState, props.router)
+          }
         }
       }
 
