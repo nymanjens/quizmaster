@@ -37,6 +37,10 @@ final class GlobalMessagesStore(implicit
   // **************** Public API ****************//
   override def state: Option[Message] = _state.map(_.get)
 
+  def clearMessage(): Unit = {
+    setState(None)
+  }
+
   // **************** Private dispatcher methods ****************//
   private def dispatcherListener: PartialFunction[Action, Unit] = {
     case action if getCompletionMessage.isDefinedAt(action) =>
@@ -46,7 +50,7 @@ final class GlobalMessagesStore(implicit
       getCompletionMessage.lift.apply(action) match {
         case Some(message) =>
           setState(Message(string = message, messageType = Message.Type.Success))
-          clearMessageAfterDelay()
+          clearMessageAfterDelay(2500.milliseconds)
         case None =>
       }
 
@@ -56,7 +60,7 @@ final class GlobalMessagesStore(implicit
           setState(
             Message(string = i18n("app.sending-data-to-server-failed"), messageType = Message.Type.Failure)
           )
-          clearMessageAfterDelay()
+          clearMessageAfterDelay(6.seconds)
         case None =>
       }
 
@@ -72,9 +76,9 @@ final class GlobalMessagesStore(implicit
   }
 
   /** Clear this message after some delay */
-  private def clearMessageAfterDelay(): Unit = {
+  private def clearMessageAfterDelay(delay: FiniteDuration): Unit = {
     val uniqueStateWhenCreatedMessage = _state
-    js.timers.setTimeout(2.seconds)(logExceptions {
+    js.timers.setTimeout(delay)(logExceptions {
       if (_state == uniqueStateWhenCreatedMessage) {
         // state has remained unchanged since start of timer
         setState(None)

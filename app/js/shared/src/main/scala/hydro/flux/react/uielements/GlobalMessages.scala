@@ -31,8 +31,10 @@ final class GlobalMessages(implicit globalMessagesStore: GlobalMessagesStore) ex
       state.maybeMessage match {
         case None => <.span()
         case Some(message) =>
-          Bootstrap.Alert(variant = Variant.info)(
+          Bootstrap.Alert(variant = variantFor(message.messageType))(
             ^.className := "global-messages",
+            ^.role := "alert",
+            ^.onClick --> Callback(globalMessagesStore.clearMessage()),
             <.span(
               Bootstrap.Icon(iconClassName(message.messageType))(
                 ^.style := js.Dictionary("marginRight" -> "11px")
@@ -42,6 +44,12 @@ final class GlobalMessages(implicit globalMessagesStore: GlobalMessagesStore) ex
             message.string,
           )
       }
+    }
+
+    private def variantFor(messageType: Message.Type): Variant = messageType match {
+      case Message.Type.Working => Variant.info
+      case Message.Type.Success => Variant.success
+      case Message.Type.Failure => Variant.danger
     }
 
     private def iconClassName(messageType: Message.Type): String = messageType match {

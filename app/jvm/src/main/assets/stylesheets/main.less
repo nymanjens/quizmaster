@@ -4,13 +4,24 @@ body {
 }
 
 .global-messages {
-  position:fixed;
+  position: fixed;
   top: 6px;
   left: 23%;
   width: 54%;
   padding-top: 7px;
   padding-bottom: 9px;
   z-index: 999908;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+
+  @media (max-width: 767px) {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    top: 10px;
+    padding: 10px 14px;
+    font-size: 15px;
+  }
 }
 
 .connection-lost-banner {
