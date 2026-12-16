@@ -69,7 +69,11 @@ final class SbadminLayout(implicit
           ^.style := js.Dictionary("marginBottom" -> 0),
           <.div(
             ^.className := "navbar-header",
-            Bootstrap.NavbarBrand(tag = router.anchorWithHrefTo(StandardPages.Root))(props.title),
+            if (state.isQuizMaster) {
+              Bootstrap.NavbarBrand(tag = router.anchorWithHrefTo(StandardPages.Root))(props.title)
+            } else {
+              Bootstrap.NavbarBrand(tag = <.span)(props.title)
+            },
             " ",
             pageLoadingSpinner(),
           ),
@@ -109,8 +113,6 @@ final class SbadminLayout(implicit
           } else {
             <.ul(
               ^.className := "nav navbar-top-links navbar-right",
-              applicationDisconnectedIcon(),
-              versionNavbar(),
               <.li(
                 <.a(
                   ^.id := "master-secret-prompt-link",

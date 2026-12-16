@@ -183,6 +183,21 @@ table.table-bordered {
 }
 
 .navbar-static-top {
+  @media (max-width: 767px) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    &:before, &:after {
+      display: none;
+    }
+    .navbar-header {
+      float: none;
+      margin: 0;
+    }
+    .navbar-top-links {
+      margin: 0;
+    }
+  }
   li {
     a.selected {
       background-color: #337ab7;
