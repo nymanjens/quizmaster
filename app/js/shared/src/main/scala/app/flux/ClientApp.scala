@@ -27,9 +27,6 @@ object ClientApp {
 
     setUpWakeLock()
 
-    val commonTimeModule = new hydro.common.time.Module
-    implicit val clock = commonTimeModule.clock
-
     val apiModule = new app.api.Module
     implicit val scalaJsApiClient = apiModule.scalaJsApiClient
     implicit val initialDataResponse = await(logFailure(scalaJsApiClient.getInitialData()))

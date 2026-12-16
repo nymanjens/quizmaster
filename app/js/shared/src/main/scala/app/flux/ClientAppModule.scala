@@ -19,6 +19,7 @@ final class ClientAppModule(implicit
   // Create and unpack common modules
   private val commonTimeModule = new hydro.common.time.Module
   implicit private val clock = commonTimeModule.clock
+  clock.updateServerTime(getInitialDataResponse.initialSnapshot.serverTimeEpochMillis)
   private val commonModule = new hydro.common.Module
   implicit private val i18n = commonModule.i18n
 

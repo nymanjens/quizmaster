@@ -13,6 +13,7 @@ import hydro.common.Listenable
 import hydro.common.Listenable.WritableListenable
 import hydro.common.SerializingTaskQueue
 import hydro.common.time.Clock
+import hydro.common.time.JsClock
 import hydro.common.websocket.WebsocketClient
 import org.scalajs.dom
 import org.scalajs.dom.raw.Event
@@ -132,8 +133,10 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
             val packet = Unpickle[HydroPushSocketPacket].fromBytes(bytes)
             packet match {
               case snapshot: StateSnapshot =>
+                updateClockFromServer(snapshot.serverTimeEpochMillis)
                 logFailure(packetQueue.schedule(onSnapshotReceived(snapshot)))
-              case HydroPushSocketPacket.Heartbeat(_) => // Handled via lastPacketTimeMs update
+              case HydroPushSocketPacket.Heartbeat(serverTimeEpochMillis) =>
+                updateClockFromServer(serverTimeEpochMillis)
               case HydroPushSocketPacket.VersionCheck(versionString) =>
                 if (versionString != AppVersion.versionString) {
                   println("  Detected that client version is outdated. Will reload page...")
@@ -145,6 +148,13 @@ final class HydroPushSocketClientFactory(implicit clock: Clock) {
           onClose = () => handleDisconnect(),
         )
       )
+    }
+
+    private def updateClockFromServer(serverTimeEpochMillis: Long): Unit = {
+      clock match {
+        case jsClock: JsClock => jsClock.updateServerTime(serverTimeEpochMillis)
+        case _                =>
+      }
     }
 
     private def handleDisconnect(): Unit = {
