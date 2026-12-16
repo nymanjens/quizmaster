@@ -367,8 +367,9 @@ final class TeamControllerView(implicit
         <.div(
           ^.className := "choose-other-team",
           <.a(
-            ^.href := "javascript:void",
-            ^.onClick --> {
+            ^.href := "javascript:void(0)",
+            ^.onClick ==> { (e: ReactEventFromHtml) =>
+              e.preventDefault()
               router.setPage(AppPages.TeamSelection)
               Callback.empty
             },
