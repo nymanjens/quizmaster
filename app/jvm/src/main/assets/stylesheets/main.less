@@ -399,6 +399,15 @@ table.table-bordered {
 
     padding: 20px 10px 0px 40px;
   }
+
+  &.player-layout {
+    #right-content-wrapper {
+      padding: 16px;
+      max-width: 560px;
+      width: 100%;
+      margin: 0 auto;
+    }
+  }
 }
 
 
@@ -455,16 +464,45 @@ table.table-bordered {
       color: #555;
     }
   }
+
   .question {
-    font-size: 17px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
     padding-bottom: 14px;
   }
 
+  input.form-control, input[type="text"] {
+    font-size: 16px;
+    min-height: 44px;
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .create-team-form, .free-text-answer-form, .multiple-answers-form, .order-items-form {
+    .btn {
+      min-height: 48px;
+      min-width: 140px;
+      font-size: 16px;
+      font-weight: 600;
+      padding: 10px 20px;
+      margin-bottom: 16px;
+
+      @media (max-width: 767px) {
+        width: 100%;
+      }
+    }
+  }
+
   .the-one-button {
-    width: 94%;
+    width: 100%;
     max-width: 400px;
-    height: 300px;
-    font-size: 40px;
+    min-height: 220px;
+    height: auto;
+    padding: 24px 16px;
+    font-size: 30px;
+    font-weight: 600;
+    border-radius: 12px;
     white-space: normal !important;
     word-wrap: break-word !important;
   }
@@ -479,16 +517,21 @@ table.table-bordered {
 
       .btn {
         width: 100%;
-        max-width: 400px;
+        max-width: 500px;
+        min-height: 48px;
+        padding: 12px 14px;
+        font-size: 16px;
         text-align: left;
         white-space: normal !important;
         word-wrap: break-word !important;
 
         &.correct {
           background-color: green;
+          color: white;
         }
         &.incorrect {
           background-color: red;
+          color: white;
           text-decoration: line-through;
         }
 
@@ -499,25 +542,31 @@ table.table-bordered {
     }
 
     &.order-items-answer-buttons {
-      padding-top: 20px;
+      padding-top: 4px;
+      margin-bottom: 16px;
       touch-action: none;
       -webkit-user-select: none;
       li {
         .draggable-button {
           color: #333;
+          background-color: #fff;
           border: 1px solid #ccc;
-          border-radius: 3px;
-          padding: 3px 10px;
+          border-radius: 6px;
+          padding: 12px 14px;
+          min-height: 48px;
+          font-size: 16px;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 
           width: 100%;
-          max-width: 400px;
+          max-width: 500px;
           text-align: left;
           white-space: normal !important;
           word-wrap: break-word !important;
 
           &.disabled {
-            color: #ccc;
-            border-color: #ccc;
+            color: #999;
+            background-color: #f5f5f5;
+            border-color: #ddd;
             cursor: not-allowed;
           }
           .fa-arrows-v {
@@ -529,13 +578,6 @@ table.table-bordered {
   }
 
   .free-text-answer-form, .order-items-form {
-    input {
-      width: 90%;
-      max-width: 500px;
-    }
-    .btn {
-      margin-bottom: 20px;
-    }
     .you-submitted {
       font-size: 17px;
       .correct {
@@ -550,12 +592,7 @@ table.table-bordered {
 
   .multiple-answers-form {
     input {
-      width: 90%;
-      max-width: 500px;
       margin-bottom: 14px;
-    }
-    .btn {
-      margin-bottom: 20px;
     }
     .you-submitted {
       font-size: 17px;

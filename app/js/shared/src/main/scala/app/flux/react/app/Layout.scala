@@ -72,6 +72,8 @@ final class Layout(implicit
           syncedTimerBar(showMasterData = router.currentPage == AppPages.Master),
           <.div(
             ^.id := "content-wrapper",
+            ^.className := (if (AppPages.isMasterOnlyPage(router.currentPage)) "master-layout"
+                            else "player-layout"),
             <<.ifThen(AppPages.isMasterOnlyPage(router.currentPage)) {
               <.div(
                 ^.id := "left-content-wrapper",
