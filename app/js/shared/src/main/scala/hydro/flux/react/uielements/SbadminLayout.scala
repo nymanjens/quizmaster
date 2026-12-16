@@ -136,6 +136,7 @@ final class SbadminLayout(implicit
         // Page Content
         <.div(
           ^.id := "page-wrapper",
+          applicationDisconnectedIcon.banner(),
           <.div(
             ^.className := "container-fluid",
             Bootstrap.Row(

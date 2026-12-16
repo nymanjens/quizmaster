@@ -14,6 +14,10 @@ final class ApplicationIsOnlineStore(implicit hydroPushSocketClientFactory: Hydr
   // **************** Public API ****************//
   override def state: State = _state
 
+  def reconnectNow(): Unit = {
+    hydroPushSocketClientFactory.reconnectNow()
+  }
+
   // **************** Private inner types ****************//
   object PushClientsAreOnlineListener extends Listenable.Listener[Boolean] {
     override def onChange(isOnline: Boolean): Unit = {

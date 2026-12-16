@@ -62,6 +62,8 @@ app.totals=Summe
 app.total-from-submissions=Summe aller Antworten
 app.discretionary-points=Zusätzliche Punkte vom Quizmaster
 app.total-team-score=Gesamtpunktzahl
+app.connection-lost-reconnecting=Verbindung verloren. Neuverbindung...
+app.reconnect=Neu verbinden
 
 ### Missing ###
 # app.first-round-help
