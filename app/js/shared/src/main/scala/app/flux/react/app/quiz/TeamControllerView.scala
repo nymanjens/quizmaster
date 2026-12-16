@@ -18,6 +18,7 @@ import app.models.quiz.QuizState.Submission.SubmissionValue
 import hydro.common.I18n
 import hydro.common.JsLoggingUtils.logExceptions
 import hydro.common.time.Clock
+import hydro.common.time.JavaTimeImplicits._
 import hydro.common.GuavaReplacement
 import hydro.flux.action.Dispatcher
 import hydro.flux.react.HydroReactComponent
@@ -211,12 +212,24 @@ final class TeamControllerView(implicit
         maybeTeam: Option[Team] = None,
     )
 
-    protected class Backend($ : BackendScope[Props, State]) extends BackendBase($) with DidUpdate {
+    protected class Backend($ : BackendScope[Props, State])
+        extends BackendBase($)
+        with DidMount
+        with DidUpdate
+        with WillUnmount {
 
       private val freeTextAnswerInputRef = TextInput.ref()
 
       private val multipleAnswersInputRefs =
         GuavaReplacement.LoadingCache.fromLoader[Int, TextInput.Reference](_ => TextInput.ref())
+
+      private var timerExpiryHandle: Option[Int] = None
+
+      override def didMount(props: Props, state: State): Callback = Callback {
+        logExceptions {
+          syncTimerExpiryTimeout(state.quizState)
+        }
+      }
 
       override def didUpdate(
           prevProps: Props,
@@ -225,11 +238,48 @@ final class TeamControllerView(implicit
           currentState: State,
       ): Callback = Callback {
         logExceptions {
-          if (prevState.quizState != currentState.quizState && prevProps.teamId == currentProps.teamId) {
-            makeSoundsAndAlert(
-              oldQuizState = prevState.quizState,
-              newQuizState = currentState.quizState,
-              thisTeamId = currentProps.teamId,
+          if (prevState.quizState != currentState.quizState) {
+            syncTimerExpiryTimeout(currentState.quizState)
+            if (prevProps.teamId == currentProps.teamId) {
+              makeSoundsAndAlert(
+                oldQuizState = prevState.quizState,
+                newQuizState = currentState.quizState,
+                thisTeamId = currentProps.teamId,
+              )
+            }
+          }
+        }
+      }
+
+      override def willUnmount(props: Props, state: State): Callback = Callback {
+        logExceptions {
+          clearTimerExpiryTimeout()
+        }
+      }
+
+      private def clearTimerExpiryTimeout(): Unit = {
+        timerExpiryHandle.foreach(dom.window.clearTimeout)
+        timerExpiryHandle = None
+      }
+
+      private def syncTimerExpiryTimeout(quizState: QuizState): Unit = {
+        clearTimerExpiryTimeout()
+        for {
+          question <- quizState.maybeQuestion
+          if question.shouldShowTimer(quizState.questionProgressIndex)
+          if quizState.timerState.timerRunning
+        } {
+          val remainingMillis = (question.maxTime - quizState.timerState.elapsedTime()).toMillis
+          if (remainingMillis >= 0) {
+            timerExpiryHandle = Some(
+              dom.window.setTimeout(
+                () =>
+                  logExceptions {
+                    timerExpiryHandle = None
+                    $.forceUpdate.runNow()
+                  },
+                (remainingMillis + 50).toDouble,
+              )
             )
           }
         }
