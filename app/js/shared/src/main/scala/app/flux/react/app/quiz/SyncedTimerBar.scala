@@ -156,16 +156,25 @@ final class SyncedTimerBar(implicit
           label = <.div(
             ^.className := "synced-timer-bar-label",
             maybeShowProgressSteps(props.showMasterData, state.quizState),
-            s"$doneNumberOfQuestions / $totalNumberOfQuestions ${i18n("app.questions")} " +
-              s"(${doneMaxDuration.toMinutes} / ${totalMaxDuration.toMinutes} ${i18n("app.minutes")})",
-            <<.ifDefined(roundProgress(state.quizState)) { progress =>
-              <.span(
-                <.span(^.style := js.Dictionary("marginRight" -> "15px")),
-                "•",
-                <.span(^.style := js.Dictionary("marginRight" -> "15px")),
-                progress,
-              )
-            },
+            <.span(
+              ^.className := "hidden-xs",
+              s"$doneNumberOfQuestions / $totalNumberOfQuestions ${i18n("app.questions")} " +
+                s"(${doneMaxDuration.toMinutes} / ${totalMaxDuration.toMinutes} ${i18n("app.minutes")})",
+              <<.ifDefined(roundProgress(state.quizState)) { progress =>
+                <.span(
+                  <.span(^.style := js.Dictionary("marginRight" -> "15px")),
+                  "•",
+                  <.span(^.style := js.Dictionary("marginRight" -> "15px")),
+                  progress,
+                )
+              },
+            ),
+            <.span(
+              ^.className := "visible-xs-inline",
+              compactRoundProgress(state.quizState).getOrElse(
+                <.span(s"$doneNumberOfQuestions / $totalNumberOfQuestions ${i18n("app.questions")}")
+              ),
+            ),
           ),
         ),
       )
@@ -199,6 +208,25 @@ final class SyncedTimerBar(implicit
       for (handle <- intervalHandle) dom.window.clearInterval(handle)
       intervalHandle = None
       Callback.empty
+    }
+
+    private def compactRoundProgress(quizState: QuizState): Option[VdomNode] = {
+      quizState match {
+        case _ if quizState.quizIsBeingSetUp => None
+        case _ if quizState.quizHasEnded     => None
+        case _ =>
+          Some(
+            <.span(
+              i18n("app.round-i-of-n", quizState.roundIndex + 1, quizConfig.rounds.size),
+              <<.ifThen(quizState.maybeQuestion.isDefined) {
+                <.span(
+                  " • ",
+                  i18n("app.question-i-of-n", quizState.questionIndex + 1, quizState.round.questions.size),
+                )
+              },
+            )
+          )
+      }
     }
 
     private def roundProgress(quizState: QuizState): Option[VdomNode] = {
