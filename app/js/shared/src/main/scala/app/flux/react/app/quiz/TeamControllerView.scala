@@ -143,11 +143,6 @@ final class TeamControllerView(implicit
           StateStoresDependency(
             teamsAndQuizStateStore,
             oldState => {
-              makeSoundsAndAlert(
-                oldQuizState = oldState.quizState,
-                newQuizState = teamsAndQuizStateStore.stateOrEmpty.quizState,
-                thisTeamId = props.teamId,
-              )
               oldState.copy(
                 quizState = teamsAndQuizStateStore.stateOrEmpty.quizState,
                 teams = teamsAndQuizStateStore.stateOrEmpty.teams,
@@ -216,12 +211,29 @@ final class TeamControllerView(implicit
         maybeTeam: Option[Team] = None,
     )
 
-    protected class Backend($ : BackendScope[Props, State]) extends BackendBase($) {
+    protected class Backend($ : BackendScope[Props, State]) extends BackendBase($) with DidUpdate {
 
       private val freeTextAnswerInputRef = TextInput.ref()
 
       private val multipleAnswersInputRefs =
         GuavaReplacement.LoadingCache.fromLoader[Int, TextInput.Reference](_ => TextInput.ref())
+
+      override def didUpdate(
+          prevProps: Props,
+          currentProps: Props,
+          prevState: State,
+          currentState: State,
+      ): Callback = Callback {
+        logExceptions {
+          if (prevState.quizState != currentState.quizState && prevProps.teamId == currentProps.teamId) {
+            makeSoundsAndAlert(
+              oldQuizState = prevState.quizState,
+              newQuizState = currentState.quizState,
+              thisTeamId = currentProps.teamId,
+            )
+          }
+        }
+      }
 
       override def render(props: Props, state: State): VdomElement = logExceptions {
         state.maybeTeam match {
