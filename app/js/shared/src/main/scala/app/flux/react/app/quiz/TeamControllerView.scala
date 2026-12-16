@@ -198,8 +198,11 @@ final class TeamControllerView(implicit
       }
     }
 
-    private def doVibrate(): Unit = {
-      dom.window.navigator.asInstanceOf[js.Dynamic].vibrate(400)
+    private def doVibrate(): Unit = logExceptions {
+      val nav = dom.window.navigator.asInstanceOf[js.Dynamic]
+      if (!js.isUndefined(nav.vibrate) && nav.vibrate != null) {
+        nav.vibrate(400)
+      }
     }
 
     // **************** Implementation of HydroReactComponent types ****************//
