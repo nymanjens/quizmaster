@@ -214,15 +214,19 @@ table.table-bordered {
       background-color: #337ab7;
       color: white;
     }
+    a:focus:not(:focus-visible) {
+      outline: none;
+    }
     .with-tooltip {
       .tooltiptext {
-        visibility: hidden;
+        display: none;
         width: 120px;
         background-color: black;
         color: #fff;
         text-align: center;
         border-radius: 6px;
         padding: 5px 0;
+        pointer-events: none;
 
         /* Position the tooltip */
         position: absolute;
@@ -236,7 +240,7 @@ table.table-bordered {
       }
 
       &:hover .tooltiptext {
-        visibility: visible;
+        display: block;
       }
     }
   }
