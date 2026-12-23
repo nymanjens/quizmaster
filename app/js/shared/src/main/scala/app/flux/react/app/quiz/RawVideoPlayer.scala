@@ -58,7 +58,6 @@ private[quiz] object RawVideoPlayer extends HydroReactComponent.Stateless {
     override def render(props: Props, state: State) = logExceptions {
       <.video(
         ^.controls := true,
-        ^.width := "320",
         ^.preload := "auto",
         <.source(^.src := props.src),
       ).withRef(videoRef)
