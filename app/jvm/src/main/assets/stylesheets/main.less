@@ -4,13 +4,51 @@ body {
 }
 
 .global-messages {
-  position:fixed;
+  position: fixed;
   top: 6px;
   left: 23%;
   width: 54%;
   padding-top: 7px;
   padding-bottom: 9px;
   z-index: 999908;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+
+  @media (max-width: 767px) {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    top: 10px;
+    padding: 10px 14px;
+    font-size: 15px;
+  }
+}
+
+.connection-lost-banner {
+  position: sticky;
+  top: 0;
+  z-index: 999905;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  padding: 10px 14px;
+  font-size: 15px;
+  font-weight: 600;
+
+  .connection-lost-message {
+    flex: 1 1 auto;
+  }
+
+  .reconnect-button {
+    flex-shrink: 0;
+    margin-left: 12px;
+    min-height: 36px;
+    white-space: nowrap;
+  }
 }
 
 h1 {
@@ -156,20 +194,39 @@ table.table-bordered {
 }
 
 .navbar-static-top {
+  @media (max-width: 767px) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    &:before, &:after {
+      display: none;
+    }
+    .navbar-header {
+      float: none;
+      margin: 0;
+    }
+    .navbar-top-links {
+      margin: 0;
+    }
+  }
   li {
     a.selected {
       background-color: #337ab7;
       color: white;
     }
+    a:focus:not(:focus-visible) {
+      outline: none;
+    }
     .with-tooltip {
       .tooltiptext {
-        visibility: hidden;
+        display: none;
         width: 120px;
         background-color: black;
         color: #fff;
         text-align: center;
         border-radius: 6px;
         padding: 5px 0;
+        pointer-events: none;
 
         /* Position the tooltip */
         position: absolute;
@@ -183,7 +240,7 @@ table.table-bordered {
       }
 
       &:hover .tooltiptext {
-        visibility: visible;
+        display: block;
       }
     }
   }
@@ -210,6 +267,14 @@ table.table-bordered {
         i.unseen {
           color: white;
         }
+      }
+    }
+
+    @media (max-width: 767px) {
+      height: 28px;
+      .synced-timer-bar-label {
+        font-size: 14px;
+        padding: 4px 10px;
       }
     }
   }
@@ -338,28 +403,110 @@ table.table-bordered {
 
     padding: 20px 10px 0px 40px;
   }
+
+  &.player-layout {
+    #right-content-wrapper {
+      padding: 16px;
+      max-width: 560px;
+      width: 100%;
+      margin: 0 auto;
+    }
+  }
 }
 
 
 /****** Team controller view ******/
 .team-controller-view {
+  .team-loading {
+    text-align: center;
+    padding: 40px 16px;
+    font-size: 18px;
+    color: #555;
+  }
+
+  .team-header {
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eee;
+  }
+
   .choose-other-team {
-    margin-bottom: 30px;
+    margin-top: 6px;
+    margin-bottom: 0;
+    font-size: 14px;
   }
+
   .team-name {
-    font-size: 21px;
+    font-size: 22px;
     font-weight: bold;
+    line-height: 1.3;
+
+    .team-score-badge {
+      font-size: 13px;
+      padding: 4px 8px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
   }
+
+  .waiting-status {
+    padding: 24px 16px;
+    background-color: #f8f9fa;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    text-align: center;
+
+    .waiting-context {
+      font-weight: 600;
+      color: #337ab7;
+      margin-bottom: 8px;
+      font-size: 16px;
+    }
+
+    .waiting-message {
+      font-size: 16px;
+      color: #555;
+    }
+  }
+
   .question {
-    font-size: 17px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
     padding-bottom: 14px;
   }
 
+  input.form-control, input[type="text"] {
+    font-size: 16px;
+    min-height: 44px;
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .create-team-form, .free-text-answer-form, .multiple-answers-form, .order-items-form {
+    .btn {
+      min-height: 48px;
+      min-width: 140px;
+      font-size: 16px;
+      font-weight: 600;
+      padding: 10px 20px;
+      margin-bottom: 16px;
+
+      @media (max-width: 767px) {
+        width: 100%;
+      }
+    }
+  }
+
   .the-one-button {
-    width: 94%;
+    width: 100%;
     max-width: 400px;
-    height: 300px;
-    font-size: 40px;
+    min-height: 220px;
+    height: auto;
+    padding: 24px 16px;
+    font-size: 30px;
+    font-weight: 600;
+    border-radius: 12px;
     white-space: normal !important;
     word-wrap: break-word !important;
   }
@@ -374,16 +521,21 @@ table.table-bordered {
 
       .btn {
         width: 100%;
-        max-width: 400px;
+        max-width: 500px;
+        min-height: 48px;
+        padding: 12px 14px;
+        font-size: 16px;
         text-align: left;
         white-space: normal !important;
         word-wrap: break-word !important;
 
         &.correct {
           background-color: green;
+          color: white;
         }
         &.incorrect {
           background-color: red;
+          color: white;
           text-decoration: line-through;
         }
 
@@ -394,25 +546,31 @@ table.table-bordered {
     }
 
     &.order-items-answer-buttons {
-      padding-top: 20px;
+      padding-top: 4px;
+      margin-bottom: 16px;
       touch-action: none;
       -webkit-user-select: none;
       li {
         .draggable-button {
           color: #333;
+          background-color: #fff;
           border: 1px solid #ccc;
-          border-radius: 3px;
-          padding: 3px 10px;
+          border-radius: 6px;
+          padding: 12px 14px;
+          min-height: 48px;
+          font-size: 16px;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 
           width: 100%;
-          max-width: 400px;
+          max-width: 500px;
           text-align: left;
           white-space: normal !important;
           word-wrap: break-word !important;
 
           &.disabled {
-            color: #ccc;
-            border-color: #ccc;
+            color: #999;
+            background-color: #f5f5f5;
+            border-color: #ddd;
             cursor: not-allowed;
           }
           .fa-arrows-v {
@@ -423,14 +581,7 @@ table.table-bordered {
     }
   }
 
-  .free-text-answer-form {
-    input {
-      width: 90%;
-      max-width: 500px;
-    }
-    .btn {
-      margin-bottom: 20px;
-    }
+  .free-text-answer-form, .order-items-form {
     .you-submitted {
       font-size: 17px;
       .correct {
@@ -445,12 +596,7 @@ table.table-bordered {
 
   .multiple-answers-form {
     input {
-      width: 90%;
-      max-width: 500px;
       margin-bottom: 14px;
-    }
-    .btn {
-      margin-bottom: 20px;
     }
     .you-submitted {
       font-size: 17px;
@@ -634,12 +780,13 @@ table.table-bordered {
           max-width: 100%;
 
           &.enlarged {
-            position: absolute;
-            top: 25px;
+            position: fixed;
+            top: 76px; // 51px navbar + 25px timer bar
             left: 0;
-            right: 0;
-            margin: auto;
-            height: 880px;
+            width: 100%;
+            height: ~"calc(100% - 76px)";
+            max-width: none;
+            max-height: none;
             object-fit: contain;
             background-color: white;
             z-index: 999901;
@@ -670,16 +817,29 @@ table.table-bordered {
         video {
           max-width: 100%;
         }
-        &.enlarged video {
-          position: absolute;
-          top: 25px;
+        &.enlarged {
+          position: fixed;
+          top: 76px; // 51px navbar + 25px timer bar
           left: 0;
           right: 0;
-          margin: auto;
-          height: 880px;
-          object-fit: contain;
-          background-color: white;
+          bottom: 0;
+          width: auto;
+          max-width: none;
+          padding: 0;
+          margin: 0;
+          background-color: black;
           z-index: 999901;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+
+          video {
+            width: 100%;
+            height: 100%;
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+          }
         }
         .video-help-placeholder {
           max-width: 100%;

@@ -2,35 +2,27 @@ package hydro.controllers
 
 import java.nio.ByteBuffer
 
-import akka.actor.ActorSystem
+import akka.stream.Materializer
+import akka.stream.OverflowStrategy
 import akka.stream.scaladsl._
 import app.api.Picklers._
 import app.api.ScalaJsApi.HydroPushSocketPacket
-import app.api.ScalaJsApi.HydroPushSocketPacket.EntityModificationsWithToken
-import app.api.ScalaJsApi.UpdateToken
+import app.api.ScalaJsApi.HydroPushSocketPacket.StateSnapshot
 import app.api.ScalaJsApiServerFactory
 import app.models.access.JvmEntityAccess
-import app.models.user.User
-import app.models.user.User.onlyUser
 import app.AppVersion
 import app.api.ScalaJsApi
 import boopickle.Default._
 import com.google.inject.Inject
-import com.google.inject.Singleton
 import hydro.api.ScalaJsApiRequest
-import hydro.common.UpdateTokens.toUpdateToken
-import hydro.common.publisher.Publishers
-import hydro.common.publisher.TriggerablePublisher
 import hydro.common.time.Clock
-import hydro.controllers.InternalApi.HydroPushSocketHeartbeatScheduler
 import hydro.controllers.InternalApi.ScalaJsApiCaller
-import org.reactivestreams.Publisher
 import play.api.i18n.I18nSupport
 import play.api.i18n.MessagesApi
 import play.api.mvc._
 
-import scala.concurrent.duration._
 import scala.concurrent.ExecutionContext
+import scala.concurrent.duration._
 
 final class InternalApi @Inject() (implicit
     override val messagesApi: MessagesApi,
@@ -41,7 +33,8 @@ final class InternalApi @Inject() (implicit
     playConfiguration: play.api.Configuration,
     env: play.api.Environment,
     scalaJsApiCaller: ScalaJsApiCaller,
-    hydroPushSocketHeartbeatScheduler: HydroPushSocketHeartbeatScheduler,
+    materializer: Materializer,
+    executionContext: ExecutionContext,
 ) extends AbstractController(components)
     with I18nSupport {
 
@@ -58,7 +51,7 @@ final class InternalApi @Inject() (implicit
     Ok(bytes)
   }
 
-  def scalaJsApiWebsocket = WebSocket.accept[Array[Byte], Array[Byte]] { request =>
+  def scalaJsApiWebsocket = WebSocket.accept[Array[Byte], Array[Byte]] { _ =>
     Flow[Array[Byte]].map { requestBytes =>
       val request = Unpickle[ScalaJsApiRequest].fromBytes(ByteBuffer.wrap(requestBytes))
 
@@ -66,46 +59,53 @@ final class InternalApi @Inject() (implicit
     }
   }
 
-  def hydroPushSocketWebsocket(updateToken: UpdateToken) = WebSocket.accept[Array[Byte], Array[Byte]] {
-    request =>
-      def packetToBytes(packet: HydroPushSocketPacket): Array[Byte] = {
-        val responseBuffer = Pickle.intoBytes(packet)
-        val data: Array[Byte] = Array.ofDim[Byte](responseBuffer.remaining())
-        responseBuffer.get(data)
-        data
+  def hydroPushSocketWebsocket = WebSocket.accept[Array[Byte], Array[Byte]] { _ =>
+    def packetToBytes(packet: HydroPushSocketPacket): Array[Byte] = {
+      val responseBuffer = Pickle.intoBytes(packet)
+      val data: Array[Byte] = Array.ofDim[Byte](responseBuffer.remaining())
+      responseBuffer.get(data)
+      data
+    }
+
+    // Bounded queue of size 1 with dropHead: slow or sleeping mobile clients never backpressure
+    // other connections and always receive the newest authoritative state snapshot.
+    val (queue, liveSnapshotSource) =
+      Source.queue[HydroPushSocketPacket](bufferSize = 1, OverflowStrategy.dropHead).preMaterialize()
+
+    val listener: StateSnapshot => Unit = snapshot => {
+      queue.offer(snapshot)
+    }
+
+    // Register listener BEFORE capturing initialSnapshot so no update between capture and subscribe is lost.
+    entityAccess.registerSnapshotListener(listener)
+    val initialSnapshot = entityAccess.currentSnapshot(submissionsChanged = true)
+    val versionCheck = HydroPushSocketPacket.VersionCheck(versionString = AppVersion.versionString)
+
+    queue.watchCompletion().onComplete { _ =>
+      entityAccess.deregisterSnapshotListener(listener)
+    }
+
+    val heartbeatSource: Source[HydroPushSocketPacket, _] =
+      Source.tick(2.seconds, 2.seconds, ()).map { _ =>
+        HydroPushSocketPacket.Heartbeat(serverTimeEpochMillis = clock.nowInstant.toEpochMilli)
       }
 
-      // Start recording all updates
-      val entityModificationPublisher =
-        Publishers.delayMessagesUntilFirstSubscriber(entityAccess.entityModificationPublisher)
+    val liveSource: Source[HydroPushSocketPacket, _] =
+      Source.combine(liveSnapshotSource, heartbeatSource)(Merge(_))
 
-      // Calculate updates from the update token onwards
-      val firstModificationsWithToken = {
-        // All modifications are idempotent so we can use the time when we started getting the entities as next
-        // update token.
-        val nextUpdateToken: UpdateToken = toUpdateToken(clock.nowInstant)
+    val out: Source[Array[Byte], _] =
+      (Source.single[HydroPushSocketPacket](initialSnapshot) ++
+        Source.single[HydroPushSocketPacket](versionCheck) ++
+        liveSource)
+        .map(packetToBytes)
+        .watchTermination() { (_, done) =>
+          done.onComplete { _ =>
+            entityAccess.deregisterSnapshotListener(listener)
+            queue.complete()
+          }
+        }
 
-        val modifications = scala.collection.immutable.Seq()
-
-        EntityModificationsWithToken(modifications, nextUpdateToken)
-      }
-      val versionCheck = HydroPushSocketPacket.VersionCheck(versionString = AppVersion.versionString)
-
-      val in = Sink.ignore
-      val out =
-        Source.single(packetToBytes(firstModificationsWithToken)) concat
-          Source.single(packetToBytes(versionCheck)) concat
-          Source.fromPublisher(
-            Publishers
-              .map(
-                Publishers.combine[HydroPushSocketPacket](
-                  entityModificationPublisher,
-                  hydroPushSocketHeartbeatScheduler.publisher,
-                ),
-                packetToBytes,
-              )
-          )
-      Flow.fromSinkAndSource(in, out)
+    Flow.fromSinkAndSourceCoupled(Sink.ignore, out)
   }
 
   // Note: This action manually implements what autowire normally does automatically. Unfortunately, autowire
@@ -121,21 +121,5 @@ final class InternalApi @Inject() (implicit
 object InternalApi {
   trait ScalaJsApiCaller {
     def apply(path: String, argsMap: Map[String, ByteBuffer]): ByteBuffer
-  }
-
-  @Singleton
-  private[controllers] class HydroPushSocketHeartbeatScheduler @Inject() (implicit
-      actorSystem: ActorSystem,
-      executionContext: ExecutionContext,
-  ) {
-
-    private val publisher_ : TriggerablePublisher[HydroPushSocketPacket.Heartbeat.type] =
-      new TriggerablePublisher()
-
-    actorSystem.scheduler.scheduleAtFixedRate(initialDelay = 0.seconds, interval = 1.second) {
-      () => publisher_.trigger(HydroPushSocketPacket.Heartbeat)
-    }
-
-    def publisher: Publisher[HydroPushSocketPacket.Heartbeat.type] = publisher_
   }
 }

@@ -22,7 +22,7 @@ import hydro.flux.stores.AsyncEntityDerivedStateStore
 import hydro.models.access.DbQuery
 import hydro.models.access.DbQueryImplicits._
 import hydro.models.access.JsEntityAccess
-import hydro.models.modification.EntityModification
+import hydro.models.modification.EntityType
 
 import scala.async.Async.async
 import scala.async.Async.await
@@ -61,22 +61,16 @@ final class TeamsAndQuizStateStore(implicit
     )
   }
 
-  override protected def modificationImpactsState(
-      entityModification: EntityModification,
-      state: State,
-  ): Boolean = {
-    entityModification.entityType == QuizState.Type || entityModification.entityType == Team.Type
+  override protected def relevantEntityTypes: Set[EntityType.any] = {
+    Set(QuizState.Type, Team.Type)
   }
 
   // **************** Additional public API: Read methods **************** //
   def stateOrEmpty: State = state getOrElse State.nullInstance
 
   // **************** Additional public API: Write methods **************** //
-  def addOrGetTeam(name: String): Future[Team] = async {
-    await(scalaJsApiClient.doTeamOrQuizStateUpdate(MaybeAddTeam(uniqueName = name)))
-    await(entityAccess.newQuery[Team]().data())
-      .find(t => Team.areEquivalentTeamNames(t.name, name))
-      .get
+  def addOrGetTeam(name: String): Future[Team] = {
+    scalaJsApiClient.addOrGetTeam(uniqueName = name)
   }
 
   def replaceAllEntitiesByImportString(importString: String): Future[Unit] = {

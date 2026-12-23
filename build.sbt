@@ -1,8 +1,25 @@
 import sbt.Keys._
 import sbt.Project.projectToRef
+import scalajsbundler.util.JSON
 
 // Treat eviction issues as warning
 ThisBuild / evictionErrorLevel := Level.Warn
+
+lazy val npmOverrideSettings: Seq[Setting[_]] = Seq(Compile, Test).flatMap(c =>
+  Seq(
+    // Bump hardcoded source-map-loader (0.2.1 -> 0.2.4) to get loader-utils >= 1.4.1 (CVE-2022-37601)
+    c / npmDevDependencies += "source-map-loader" -> "0.2.4",
+    c / npmResolutions += "source-map-loader" -> "0.2.4",
+    c / additionalNpmConfig += "overrides" -> JSON.objStr(
+      Seq(
+        "lodash" -> "4.18.1", // Override react-smooth's nested lodash (~4.17.4) (CVE-2026-4800)
+        "set-getter" -> "0.1.1", // CVE-2021-25949 (npm `latest` dist-tag stuck at 0.1.0)
+        "jsprim" -> "1.4.2", // CVE-2021-3918: pulls in json-schema 0.4.0 (npm `latest` stuck at 1.4.0)
+        "fsevents" -> "1.2.13" // avoids bundled node-pre-gyp EALLOWREMOTE failure under npm 12
+      )
+    )
+  )
+)
 
 // a special crossProject for configuring a JS/JVM/shared structure
 lazy val shared = (crossProject.crossType(CrossType.Pure) in file("app/shared"))
@@ -40,21 +57,24 @@ lazy val client: Project = (project in file("app/js/client"))
     scalaJSUseMainModuleInitializer := true,
     // use uTest framework for tests
     testFrameworks += new TestFramework("utest.runner.Framework"),
-    // Execute the tests in browser-like environment
+    // Execute the tests in browser-like environment (install jsdom via Test / npmUpdate so overrides apply)
     Test / requiresDOM := true,
+    Test / npmDevDependencies += "jsdom" -> (installJsdom / version).value,
+    installJsdom := (Test / npmUpdate).value,
     // Fix for bug that produces a huge amount of warnings (https://github.com/webpack/webpack/issues/4518).
     // Unfortunately, this means no source maps :-/
     fastOptJS / emitSourceMaps := false,
     // scalajs-bundler NPM packages
     Compile / npmDependencies ++= BuildSettings.npmDependencies(baseDirectory.value / "../../.."),
     // Custom webpack config
-    Test / webpackConfigFile := None,
+    Test / webpackConfigFile := Some(baseDirectory.value / "../webpack.test.js"),
     fastOptJS / webpackConfigFile := Some(baseDirectory.value / "../webpack.dev.js"),
     fullOptJS / webpackConfigFile := Some(baseDirectory.value / "../webpack.prod.js"),
     // Enable faster builds when developing
     webpackBundlingMode := BundlingMode.LibraryOnly(),
     Test / webpackBundlingMode := BundlingMode.LibraryAndApplication()
   )
+  .settings(npmOverrideSettings)
   .enablePlugins(ScalaJSBundlerPlugin, ScalaJSWeb)
   .dependsOn(sharedJsCopy, jsShared)
 

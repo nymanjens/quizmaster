@@ -33,7 +33,6 @@ final class Module(implicit
 
   implicit val globalMessagesStore = new GlobalMessagesStore
   implicit val pageLoadingStateStore = new PageLoadingStateStore
-  implicit val pendingModificationsStore = new PendingModificationsStore
   implicit val applicationIsOnlineStore = new ApplicationIsOnlineStore
   implicit val teamsAndQuizStateStore = new TeamsAndQuizStateStore
   implicit val submissionsSummaryStore = new SubmissionsSummaryStore

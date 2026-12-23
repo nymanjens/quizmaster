@@ -30,7 +30,7 @@ object TextInput extends HydroReactComponent {
       ref: Reference,
       name: String,
       placeholder: String = "",
-      classes: Seq[String] = Seq(),
+      classes: Seq[String] = Seq("form-control"),
       focusOnMount: Boolean = false,
       disabled: Boolean = false,
       defaultValue: String = "",

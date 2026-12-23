@@ -34,7 +34,6 @@ import app.AppVersion
 import com.google.inject._
 import hydro.api.PicklableDbQuery
 import hydro.common.PlayI18n
-import hydro.common.UpdateTokens.toUpdateToken
 import hydro.common.time.Clock
 import hydro.common.CollectionUtils.maybeGet
 import hydro.models.access.DbQueryImplicits._
@@ -71,13 +70,11 @@ final class ScalaJsApiServerFactory @Inject() (implicit
     override def getInitialData() =
       GetInitialDataResponse(
         i18nMessages = i18n.allI18nMessages,
-        nextUpdateToken = toUpdateToken(clock.nowInstant),
         quizConfig = quizConfig,
+        initialSnapshot = entityAccess.currentSnapshot(),
       )
 
     override def getAllEntities(types: Seq[EntityType.any]) = {
-      // All modifications are idempotent so we can use the time when we started getting the entities as next update token.
-      val nextUpdateToken: UpdateToken = toUpdateToken(clock.nowInstant)
       val entitiesMap: Map[EntityType.any, Seq[Entity]] = {
         types
           .map(entityType => {
@@ -86,7 +83,7 @@ final class ScalaJsApiServerFactory @Inject() (implicit
           .toMap
       }
 
-      GetAllEntitiesResponse(entitiesMap, nextUpdateToken)
+      GetAllEntitiesResponse(entitiesMap)
     }
 
     override def persistEntityModifications(modifications: Seq[EntityModification]): Unit = {
@@ -111,6 +108,31 @@ final class ScalaJsApiServerFactory @Inject() (implicit
       internal
     }
 
+    override def addOrGetTeam(uniqueName: String): Team = {
+      executeInSingleThreadAndWait {
+        addOrGetTeamInternal(uniqueName)
+      }
+    }
+
+    private def addOrGetTeamInternal(uniqueName: String): Team = {
+      val teams = fetchAllTeams()
+
+      teams.find(t => Team.areEquivalentTeamNames(t.name, uniqueName)) match {
+        case Some(existingTeam) => existingTeam
+        case None =>
+          val maxIndex = if (teams.nonEmpty) teams.map(_.index).max else -1
+          val modification = EntityModification.createAddWithRandomId(
+            Team(
+              name = uniqueName,
+              score = FixedPointNumber(0),
+              index = maxIndex + 1,
+            )
+          )
+          entityAccess.persistEntityModifications(modification)
+          modification.entity
+      }
+    }
+
     override def doTeamOrQuizStateUpdate(teamOrQuizStateUpdate: TeamOrQuizStateUpdate): Unit = {
       executeInSingleThreadAndWait {
         teamOrQuizStateUpdate match {
@@ -129,19 +151,7 @@ final class ScalaJsApiServerFactory @Inject() (implicit
             )
 
           case MaybeAddTeam(uniqueName) =>
-            val teams = fetchAllTeams()
-
-            if (!teams.exists(t => Team.areEquivalentTeamNames(t.name, uniqueName))) {
-              val maxIndex = if (teams.nonEmpty) teams.map(_.index).max else -1
-              val modification = EntityModification.createAddWithRandomId(
-                Team(
-                  name = uniqueName,
-                  score = FixedPointNumber(0),
-                  index = maxIndex + 1,
-                )
-              )
-              entityAccess.persistEntityModifications(modification)
-            }
+            addOrGetTeamInternal(uniqueName)
 
           case MaybeUpdateTeamName(teamId: Long, newName: String) =>
             val teams = fetchAllTeams()

@@ -19,79 +19,110 @@ import scala.scalajs.js.annotation.JSGlobal
 
 object ClientApp {
 
-  def main(): Unit = async {
+  def main(): Unit = {
     console.log("  Application starting")
 
-    // create stylesheet
-    //GlobalStyles.addToDocument()
-
-    setUpNoSleep()
-
-    val commonTimeModule = new hydro.common.time.Module
-    implicit val clock = commonTimeModule.clock
+    setUpWakeLock()
 
     val apiModule = new app.api.Module
     implicit val scalaJsApiClient = apiModule.scalaJsApiClient
-    implicit val initialDataResponse = await(logFailure(scalaJsApiClient.getInitialData()))
 
-    logExceptions {
-      implicit val globalModule = new ClientAppModule()
+    loadInitialDataAndMount()
+  }
 
-      setUpGamepad()
+  private def loadInitialDataAndMount()(implicit scalaJsApiClient: app.api.ScalaJsApiClient): Unit = {
+    renderLoading()
+    logFailure(scalaJsApiClient.getInitialData()).onComplete {
+      case scala.util.Success(initialDataResponse) =>
+        logExceptions {
+          implicit val initialData = initialDataResponse
+          implicit val globalModule = new ClientAppModule()
 
-      // tell React to render the router in the document body
-      globalModule.router().renderIntoDOM(dom.document.getElementById("root"))
+          setUpGamepad()
+
+          // tell React to render the router in the document body
+          globalModule.router().renderIntoDOM(dom.document.getElementById("root"))
+        }
+      case scala.util.Failure(_) =>
+        renderStartupError(() => loadInitialDataAndMount())
     }
   }
 
-  // Snippet copied from https://stackoverflow.com/a/46363553
-  private def setUpNoSleep(): Unit = logExceptions {
+  private def renderLoading(): Unit = logExceptions {
+    val root = dom.document.getElementById("root")
+    if (root != null) {
+      root.innerHTML = """<div class="loading"><div class="loading-message">Loading....</div></div>"""
+    }
+  }
+
+  private def renderStartupError(onRetry: () => Unit): Unit = logExceptions {
+    val root = dom.document.getElementById("root")
+    if (root != null) {
+      root.innerHTML = ""
+      val container = dom.document.createElement("div")
+      container.setAttribute("class", "loading")
+      container.setAttribute("style", "padding: 40px 20px;")
+
+      val alert = dom.document.createElement("div")
+      alert.setAttribute("class", "alert alert-danger")
+      alert.setAttribute("style", "max-width: 420px; margin: 0 auto 20px auto; font-size: 16px;")
+      alert.textContent = "Could not connect to the quiz server. Please check your connection and try again."
+
+      val retryButton = dom.document.createElement("button")
+      retryButton.setAttribute("type", "button")
+      retryButton.setAttribute("class", "btn btn-primary btn-lg")
+      retryButton.textContent = "Retry"
+      retryButton.addEventListener("click", (_: Event) => onRetry())
+
+      container.appendChild(alert)
+      container.appendChild(retryButton)
+      root.appendChild(container)
+    }
+  }
+
+  private def setUpWakeLock(): Unit = logExceptions {
     if (MobileUtils.isMobileOrTablet) {
-      def base64(mimeType: String, base64: String): String = {
-        "data:" + mimeType + ";base64," + base64
+      val nav = dom.window.navigator.asInstanceOf[js.Dynamic]
+      if (!js.isUndefined(nav.wakeLock) && nav.wakeLock != null) {
+        var currentSentinel: Option[js.Dynamic] = None
+        var requestInFlight: Boolean = false
+
+        def requestWakeLock(): Unit = logExceptions {
+          val visibilityState = dom.document.asInstanceOf[js.Dynamic].visibilityState
+          val isVisible = js.isUndefined(visibilityState) || visibilityState.asInstanceOf[String] == "visible"
+          if (isVisible && currentSentinel.isEmpty && !requestInFlight) {
+            requestInFlight = true
+            val promise = nav.wakeLock.request("screen").asInstanceOf[js.Promise[js.Dynamic]]
+            promise.toFuture.onComplete {
+              case scala.util.Success(sentinel) =>
+                requestInFlight = false
+                currentSentinel = Some(sentinel)
+                sentinel.addEventListener(
+                  "release",
+                  (_: Event) => {
+                    currentSentinel = None
+                  },
+                )
+              case scala.util.Failure(_) =>
+                requestInFlight = false
+            }
+          }
+        }
+
+        val gestureHandler: js.Function1[Event, Unit] = _ => requestWakeLock()
+        dom.document.addEventListener("click", gestureHandler)
+        dom.document.addEventListener("touchstart", gestureHandler)
+        dom.document.addEventListener(
+          "visibilitychange",
+          (_: Event) => {
+            val visibilityState = dom.document.asInstanceOf[js.Dynamic].visibilityState
+            if (!js.isUndefined(visibilityState) && visibilityState.asInstanceOf[String] == "visible") {
+              requestWakeLock()
+            }
+          },
+        )
+        requestWakeLock()
       }
-
-      var video = dom.document.createElement("video").asInstanceOf[dom.raw.HTMLVideoElement]
-      video.setAttribute("loop", "")
-
-      def addSourceToVideo(element: dom.raw.Element, tpe: String, dataURI: String) = {
-        val source = dom.document.createElement("source").asInstanceOf[js.Dynamic]
-        source.src = dataURI
-        source.tpe = "video/" + tpe
-        element.appendChild(source.asInstanceOf[dom.raw.Node])
-      }
-
-      addSourceToVideo(
-        video,
-        "webm",
-        base64(
-          "video/webm",
-          "GkXfo0AgQoaBAUL3gQFC8oEEQvOBCEKCQAR3ZWJtQoeBAkKFgQIYU4BnQI0VSalmQCgq17FAAw9CQE2AQAZ3aGFtbXlXQUAGd" +
-            "2hhbW15RIlACECPQAAAAAAAFlSua0AxrkAu14EBY8WBAZyBACK1nEADdW5khkAFVl9WUDglhohAA1ZQOIOBAeBABrCBCLqB" +
-            "CB9DtnVAIueBAKNAHIEAAIAwAQCdASoIAAgAAUAmJaQAA3AA/vz0AAA=",
-        ),
-      )
-      addSourceToVideo(
-        video,
-        "mp4",
-        base64(
-          "video/mp4",
-          "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAG21kYXQAAAGzABAHAAABthADAowdbb9/AAAC6W1vb3YAA" +
-            "ABsbXZoZAAAAAB8JbCAfCWwgAAAA+gAAAAAAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAA" +
-            "AAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAIVdHJhawAAAFx0a2hkAAAAD3wlsIB8JbCAAAAAAQAAAAA" +
-            "AAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAIAAAACAAAAAABsW1kaW" +
-            "EAAAAgbWRoZAAAAAB8JbCAfCWwgAAAA+gAAAAAVcQAAAAAAC1oZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IY" +
-            "W5kbGVyAAAAAVxtaW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEA" +
-            "AAEcc3RibAAAALhzdHNkAAAAAAAAAAEAAACobXA0dgAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAIAAgASAAAAEgAAAAAAAA" +
-            "AAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABj//wAAAFJlc2RzAAAAAANEAAEABDwgEQAAAAADDUAAAAAABS" +
-            "0AAAGwAQAAAbWJEwAAAQAAAAEgAMSNiB9FAEQBFGMAAAGyTGF2YzUyLjg3LjQGAQIAAAAYc3R0cwAAAAAAAAABAAAAAQAAA" +
-            "AAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAFHN0c3oAAAAAAAAAEwAAAAEAAAAUc3RjbwAAAAAAAAABAAAALAAA" +
-            "AGB1ZHRhAAAAWG1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAAK2lsc3QAAAAjqXRvbwAAABt" +
-            "kYXRhAAAAAQAAAABMYXZmNTIuNzguMw==",
-        ),
-      )
-
-      video.play()
     }
   }
 

@@ -38,6 +38,9 @@ final class ScalaJsApiCallerImpl @Inject() (implicit scalaJsApiServerFactory: Sc
       case "executeCountQuery" =>
         val dbQuery = Unpickle[PicklableDbQuery].fromBytes(argsMap("dbQuery"))
         Pickle.intoBytes(scalaJsApiServer.executeCountQuery(dbQuery))
+      case "addOrGetTeam" =>
+        val uniqueName = Unpickle[String].fromBytes(argsMap("uniqueName"))
+        Pickle.intoBytes(scalaJsApiServer.addOrGetTeam(uniqueName))
       case "doTeamOrQuizStateUpdate" =>
         val teamOrQuizStateUpdate =
           Unpickle[TeamOrQuizStateUpdate].fromBytes(argsMap("teamOrQuizStateUpdate"))

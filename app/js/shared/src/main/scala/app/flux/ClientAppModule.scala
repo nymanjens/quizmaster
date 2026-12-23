@@ -19,6 +19,7 @@ final class ClientAppModule(implicit
   // Create and unpack common modules
   private val commonTimeModule = new hydro.common.time.Module
   implicit private val clock = commonTimeModule.clock
+  clock.updateServerTime(getInitialDataResponse.initialSnapshot.serverTimeEpochMillis)
   private val commonModule = new hydro.common.Module
   implicit private val i18n = commonModule.i18n
 
@@ -38,7 +39,6 @@ final class ClientAppModule(implicit
   private val fluxStoresModule = new app.flux.stores.Module
   implicit private val globalMessagesStore = fluxStoresModule.globalMessagesStore
   implicit private val pageLoadingStateStore = fluxStoresModule.pageLoadingStateStore
-  implicit private val pendingModificationsStore = fluxStoresModule.pendingModificationsStore
   implicit private val applicationIsOnlineStore = fluxStoresModule.applicationIsOnlineStore
   implicit private val teamsAndQuizStateStore = fluxStoresModule.teamsAndQuizStateStore
   implicit private val teamInputStore = fluxStoresModule.teamInputStore

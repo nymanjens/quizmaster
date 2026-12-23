@@ -39,7 +39,6 @@ final class Module(implicit
     entityAccess: JsEntityAccess,
     globalMessagesStore: GlobalMessagesStore,
     pageLoadingStateStore: PageLoadingStateStore,
-    pendingModificationsStore: PendingModificationsStore,
     applicationIsOnlineStore: ApplicationIsOnlineStore,
     teamsAndQuizStateStore: TeamsAndQuizStateStore,
     submissionsSummaryStore: SubmissionsSummaryStore,

@@ -156,3 +156,5 @@ app.discretionary-points=Extra punten van quizmaster
 app.total-team-score=Totale score
 app.minutes=minuten
 app.enter-your-answers=Voer de antwoorden in
+app.connection-lost-reconnecting=Verbinding verbroken. Opnieuw verbinden...
+app.reconnect=Opnieuw verbinden

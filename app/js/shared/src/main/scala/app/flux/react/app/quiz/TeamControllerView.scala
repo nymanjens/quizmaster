@@ -5,6 +5,7 @@ import hydro.jsfacades.ReactBeautifulDnd
 import hydro.jsfacades.ReactBeautifulDnd.OnDragEndHandler
 import app.api.ScalaJsApiClient
 import app.common.AnswerBullet
+import app.common.FixedPointNumber
 import app.common.LocalStorageClient
 import app.flux.action.AppActions
 import app.flux.controllers.SoundEffectController
@@ -18,12 +19,12 @@ import app.models.quiz.QuizState.Submission.SubmissionValue
 import hydro.common.I18n
 import hydro.common.JsLoggingUtils.logExceptions
 import hydro.common.time.Clock
+import hydro.common.time.JavaTimeImplicits._
 import hydro.common.GuavaReplacement
 import hydro.flux.action.Dispatcher
 import hydro.flux.react.HydroReactComponent
 import hydro.flux.react.uielements.PageHeader
 import hydro.flux.react.uielements.input.TextInput
-import hydro.flux.react.uielements.Bootstrap.Size
 import hydro.flux.react.uielements.Bootstrap.Variant
 import hydro.flux.react.ReactVdomUtils.<<
 import hydro.flux.react.ReactVdomUtils.^^
@@ -31,15 +32,14 @@ import hydro.flux.react.uielements.Bootstrap
 import hydro.flux.router.RouterContext
 import japgolly.scalajs.react._
 import japgolly.scalajs.react.vdom.html_<^._
-import japgolly.scalajs.react.vdom.html_<^.<
 import org.scalajs.dom
 
-import scala.async.Async.async
-import scala.async.Async.await
 import scala.collection.mutable
 import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
+import scala.util.Failure
+import scala.util.Success
 
 final class TeamControllerView(implicit
     pageHeader: PageHeader,
@@ -71,7 +71,7 @@ final class TeamControllerView(implicit
     apply(teamId = -1, router = router)
   }
 
-  private object CreateTeamForm extends HydroReactComponent.Stateless {
+  private object CreateTeamForm extends HydroReactComponent {
 
     // **************** API ****************//
     def apply(router: RouterContext): VdomElement = {
@@ -79,17 +79,52 @@ final class TeamControllerView(implicit
     }
 
     // **************** Implementation of HydroReactComponent methods ****************//
-    override protected val statelessConfig = StatelessComponentConfig(backendConstructor = new Backend(_))
+    override protected val config =
+      ComponentConfig(backendConstructor = new Backend(_), initialState = State())
 
     // **************** Implementation of HydroReactComponent types ****************//
     protected case class Props(router: RouterContext)
+    protected case class State(
+        isSubmitting: Boolean = false,
+        showError: Boolean = false,
+    )
 
-    protected class Backend($ : BackendScope[Props, State]) extends BackendBase($) {
+    protected class Backend($ : BackendScope[Props, State]) extends BackendBase($) with WillUnmount {
 
       private val teamNameInputRef = TextInput.ref()
+      private var isMounted: Boolean = true
+
+      override def willUnmount(props: Props, state: State): Callback = Callback {
+        isMounted = false
+      }
 
       override def render(props: Props, state: State): VdomElement = logExceptions {
         <.form(
+          ^.className := "create-team-form",
+          ^.onSubmit ==> { (e: ReactEventFromHtml) =>
+            e.preventDefault()
+            val name = teamNameInputRef().valueOrDefault.trim
+            if (name.nonEmpty && !state.isSubmitting) {
+              $.modState(_.copy(isSubmitting = true, showError = false)) >>
+                Callback {
+                  getOrCreateTeam(name = name).onComplete {
+                    case Success(team) =>
+                      logExceptions {
+                        LocalStorageClient.setCurrentTeamName(team.name)
+                        props.router.setPage(AppPages.TeamController(team.id))
+                      }
+                    case Failure(_) =>
+                      logExceptions {
+                        if (isMounted) {
+                          $.modState(_.copy(isSubmitting = false, showError = true)).runNow()
+                        }
+                      }
+                  }
+                }
+            } else {
+              Callback.empty
+            }
+          },
           Bootstrap.FormGroup(
             <.label(i18n("app.enter-team-name")),
             <.div(
@@ -97,27 +132,19 @@ final class TeamControllerView(implicit
                 ref = teamNameInputRef,
                 name = "team-name",
                 focusOnMount = true,
+                disabled = state.isSubmitting,
                 defaultValue = LocalStorageClient.getCurrentTeamName() getOrElse "",
               )
             ),
           ),
+          <<.ifThen(state.showError) {
+            Bootstrap.Alert(Variant.danger)(
+              i18n("app.sending-data-to-server-failed")
+            )
+          },
           <.div(
-            Bootstrap.Button(Variant.primary, Size.sm, tpe = "submit")(
-              ^.onClick ==> { (e: ReactEventFromInput) =>
-                e.preventDefault()
-                val name = teamNameInputRef().valueOrDefault
-                if (name.nonEmpty) {
-                  Callback.future {
-                    getOrCreateTeam(name = name).map { team =>
-                      LocalStorageClient.setCurrentTeamName(name)
-                      props.router.setPage(AppPages.TeamController(team.id))
-                      Callback.empty
-                    }
-                  }
-                } else {
-                  Callback.empty
-                }
-              },
+            Bootstrap.Button(Variant.primary, tpe = "submit")(
+              ^.disabled := state.isSubmitting,
               i18n("app.submit"),
             )
           ),
@@ -143,15 +170,13 @@ final class TeamControllerView(implicit
           StateStoresDependency(
             teamsAndQuizStateStore,
             oldState => {
-              makeSoundsAndAlert(
-                oldQuizState = oldState.quizState,
-                newQuizState = teamsAndQuizStateStore.stateOrEmpty.quizState,
-                thisTeamId = props.teamId,
-              )
+              val maybeStoreState = teamsAndQuizStateStore.state
+              val storeState = teamsAndQuizStateStore.stateOrEmpty
               oldState.copy(
-                quizState = teamsAndQuizStateStore.stateOrEmpty.quizState,
-                teams = teamsAndQuizStateStore.stateOrEmpty.teams,
-                maybeTeam = teamsAndQuizStateStore.stateOrEmpty.teams.find(_.id == props.teamId),
+                hasLoadedStoreState = maybeStoreState.isDefined,
+                quizState = storeState.quizState,
+                teams = storeState.teams,
+                maybeTeam = storeState.teams.find(_.id == props.teamId),
               )
             },
           )
@@ -198,8 +223,11 @@ final class TeamControllerView(implicit
       }
     }
 
-    private def doVibrate(): Unit = {
-      dom.window.navigator.asInstanceOf[js.Dynamic].vibrate(400)
+    private def doVibrate(): Unit = logExceptions {
+      val nav = dom.window.navigator.asInstanceOf[js.Dynamic]
+      if (!js.isUndefined(nav.vibrate) && nav.vibrate != null) {
+        nav.vibrate(400)
+      }
     }
 
     // **************** Implementation of HydroReactComponent types ****************//
@@ -208,50 +236,164 @@ final class TeamControllerView(implicit
         router: RouterContext,
     )
     protected case class State(
+        hasLoadedStoreState: Boolean = false,
         quizState: QuizState = QuizState.nullInstance,
         teams: Seq[Team] = Seq(),
         maybeTeam: Option[Team] = None,
+        isSubmitting: Boolean = false,
+        orderItemsOverride: Option[(String, Seq[Question.OrderItems.Item])] = None,
     )
 
-    protected class Backend($ : BackendScope[Props, State]) extends BackendBase($) {
+    protected class Backend($ : BackendScope[Props, State])
+        extends BackendBase($)
+        with DidMount
+        with DidUpdate
+        with WillUnmount {
 
       private val freeTextAnswerInputRef = TextInput.ref()
 
       private val multipleAnswersInputRefs =
         GuavaReplacement.LoadingCache.fromLoader[Int, TextInput.Reference](_ => TextInput.ref())
 
-      override def render(props: Props, state: State): VdomElement = logExceptions {
-        state.maybeTeam match {
-          case None       => CreateTeamForm(props.router)
-          case Some(team) => controller(team, state.quizState, props.router)
+      private var timerExpiryHandle: Option[Int] = None
+      private var isMounted: Boolean = true
+
+      override def didMount(props: Props, state: State): Callback = Callback {
+        logExceptions {
+          syncTimerExpiryTimeout(state.quizState)
+          maybeRedirectToRematchedTeam(props, state)
         }
       }
 
-      private def controller(implicit
+      override def didUpdate(
+          prevProps: Props,
+          currentProps: Props,
+          prevState: State,
+          currentState: State,
+      ): Callback = Callback {
+        logExceptions {
+          maybeRedirectToRematchedTeam(currentProps, currentState)
+          if (prevState.quizState != currentState.quizState) {
+            syncTimerExpiryTimeout(currentState.quizState)
+            if (prevProps.teamId == currentProps.teamId) {
+              makeSoundsAndAlert(
+                oldQuizState = prevState.quizState,
+                newQuizState = currentState.quizState,
+                thisTeamId = currentProps.teamId,
+              )
+            }
+          }
+        }
+      }
+
+      override def willUnmount(props: Props, state: State): Callback = Callback {
+        logExceptions {
+          isMounted = false
+          clearTimerExpiryTimeout()
+        }
+      }
+
+      private def clearTimerExpiryTimeout(): Unit = {
+        timerExpiryHandle.foreach(dom.window.clearTimeout)
+        timerExpiryHandle = None
+      }
+
+      private def syncTimerExpiryTimeout(quizState: QuizState): Unit = {
+        clearTimerExpiryTimeout()
+        for {
+          question <- quizState.maybeQuestion
+          if question.shouldShowTimer(quizState.questionProgressIndex)
+          if quizState.timerState.timerRunning
+        } {
+          val remainingMillis = (question.maxTime - quizState.timerState.elapsedTime()).toMillis
+          if (remainingMillis >= 0) {
+            timerExpiryHandle = Some(
+              dom.window.setTimeout(
+                () =>
+                  logExceptions {
+                    timerExpiryHandle = None
+                    if (isMounted) {
+                      $.forceUpdate.runNow()
+                    }
+                  },
+                (remainingMillis + 50).toDouble,
+              )
+            )
+          }
+        }
+      }
+
+      private def findRematchedTeam(state: State): Option[Team] = {
+        if (state.hasLoadedStoreState && state.maybeTeam.isEmpty) {
+          for {
+            savedName <- LocalStorageClient.getCurrentTeamName()
+            matchedTeam <- state.teams.find(t => Team.areEquivalentTeamNames(t.name, savedName))
+          } yield matchedTeam
+        } else {
+          None
+        }
+      }
+
+      private def maybeRedirectToRematchedTeam(props: Props, state: State): Unit = {
+        for (matchedTeam <- findRematchedTeam(state)) {
+          if (matchedTeam.id != props.teamId) {
+            props.router.setPage(AppPages.TeamController(matchedTeam.id))
+          }
+        }
+      }
+
+      override def render(props: Props, state: State): VdomElement = logExceptions {
+        if (!state.hasLoadedStoreState || findRematchedTeam(state).isDefined) {
+          <.div(
+            ^.className := "team-loading",
+            Bootstrap.FontAwesomeIcon("circle-o-notch", spin = true),
+            " ",
+            i18n("app.loading"),
+            "...",
+          )
+        } else {
+          state.maybeTeam match {
+            case None       => CreateTeamForm(props.router)
+            case Some(team) => controller(state)(team, state.quizState, props.router)
+          }
+        }
+      }
+
+      private def controller(state: State)(implicit
           team: Team,
           quizState: QuizState,
           router: RouterContext,
       ): VdomElement = {
+        val questionKey = s"${quizState.roundIndex}-${quizState.questionIndex}"
         <.span(
           <.div(
-            ^.className := "team-name",
-            team.name,
-            " ",
-            TeamIcon(team),
+            ^.className := "team-header",
+            <.div(
+              ^.className := "team-name",
+              team.name,
+              " ",
+              TeamIcon(team),
+              " ",
+              Bootstrap.Label(Variant.info)(
+                ^.className := "team-score-badge",
+                formatScore(team.score),
+              ),
+            ),
+            chooseOtherTeamLink(),
           ),
-          chooseOtherTeamLink(),
           quizState.maybeQuestion match {
             case Some(question) if showSubmissionForm(question) =>
-              <.span(
+              <.div(
+                ^.key := s"question-form-$questionKey",
                 <.div(^.className := "question", question.textualQuestion),
                 question match {
-                  case q: Question.OrderItems      => orderItemsForm(q)
-                  case q: Question.MultipleAnswers => multipleAnswersForm(q)
+                  case q: Question.OrderItems      => orderItemsForm(q, questionKey, state)
+                  case q: Question.MultipleAnswers => multipleAnswersForm(q, state)
                   case q: Question.MultipleQuestions =>
-                    multipleAnswersForm(q, subQuestions = q.subQuestions.map(_.question))
-                  case _ if question.showSingleAnswerButtonToTeams => singleAnswerButton(question)
-                  case _ if question.isMultipleChoice              => multipleChoiceAnswerButtons(question)
-                  case _                                           => freeTextAnswerForm(question)
+                    multipleAnswersForm(q, state, subQuestions = q.subQuestions.map(_.question))
+                  case _ if question.showSingleAnswerButtonToTeams => singleAnswerButton(question, state)
+                  case _ if question.isMultipleChoice              => multipleChoiceAnswerButtons(question, state)
+                  case _                                           => freeTextAnswerForm(question, state)
                 },
               )
             case _ if quizState.quizHasEnded =>
@@ -260,8 +402,33 @@ final class TeamControllerView(implicit
                 submissionsSummaryTable(selectedTeamId = Some(team.id)),
               )
             case _ =>
-              <.span(i18n("app.waiting-for-the-next-question"))
+              waitingStatus(quizState)
           },
+        )
+      }
+
+      private def formatScore(score: FixedPointNumber): String = {
+        if (score == FixedPointNumber(1)) i18n("app.1-point")
+        else i18n("app.n-points", score.toString)
+      }
+
+      private def waitingStatus(quizState: QuizState): VdomElement = {
+        <.div(
+          ^.className := "waiting-status",
+          <<.ifThen(!quizState.quizIsBeingSetUp && !quizState.quizHasEnded) {
+            <.div(
+              ^.className := "waiting-context",
+              i18n("app.round-i-of-n", quizState.roundIndex + 1, quizConfig.rounds.size),
+              s": ${quizState.round.name}",
+              <<.ifThen(quizState.maybeQuestion.isDefined) {
+                <.span(
+                  " • ",
+                  i18n("app.question-i-of-n", quizState.questionIndex + 1, quizState.round.questions.size),
+                )
+              },
+            )
+          },
+          <.div(^.className := "waiting-message", i18n("app.waiting-for-the-next-question")),
         )
       }
 
@@ -269,8 +436,9 @@ final class TeamControllerView(implicit
         <.div(
           ^.className := "choose-other-team",
           <.a(
-            ^.href := "javascript:void",
-            ^.onClick --> {
+            ^.href := "javascript:void(0)",
+            ^.onClick ==> { (e: ReactEventFromHtml) =>
+              e.preventDefault()
               router.setPage(AppPages.TeamSelection)
               Callback.empty
             },
@@ -280,7 +448,7 @@ final class TeamControllerView(implicit
         )
       }
 
-      private def singleAnswerButton(question: Question)(implicit
+      private def singleAnswerButton(question: Question, state: State)(implicit
           team: Team,
           quizState: QuizState,
       ): VdomNode = {
@@ -290,7 +458,7 @@ final class TeamControllerView(implicit
           variant = Variant.primary
         )(
           ^.className := "the-one-button",
-          ^.disabled := !canSubmitResponse,
+          ^.disabled := !canSubmitResponse || state.isSubmitting,
           ^.onClick --> submitResponse(SubmissionValue.PressedTheOneButton),
           if (question.onlyFirstGainsPoints) {
             i18n("app.stop-the-timer-and-give-the-answer")
@@ -300,7 +468,7 @@ final class TeamControllerView(implicit
         )
       }
 
-      private def multipleChoiceAnswerButtons(question: Question)(implicit
+      private def multipleChoiceAnswerButtons(question: Question, state: State)(implicit
           team: Team,
           quizState: QuizState,
       ): VdomNode = {
@@ -321,11 +489,11 @@ final class TeamControllerView(implicit
                 Some(true)
 
               <.li(
-                ^.key := choice,
+                ^.key := s"choice-${answerBullet.answerIndex}-$choice",
                 Bootstrap.Button(
                   variant = if (thisChoiceWasChosen) Variant.primary else Variant.default
                 )(
-                  ^.disabled := !canSubmitResponse,
+                  ^.disabled := !canSubmitResponse || state.isSubmitting,
                   ^.onClick --> submitResponse(thisChoiceSubmissionValue),
                   ^^.ifThen(thisChoiceWasChosen && showSubmissionCorrectness) {
                     ^.className := (if (thisChoiceIsCorrectAnswer) "correct" else "incorrect")
@@ -342,8 +510,7 @@ final class TeamControllerView(implicit
 
       private def freeTextAnswerForm(
           question: Question,
-          defaultValue: String = "",
-          textAlwaysDisabled: Boolean = false,
+          state: State,
       )(implicit
           team: Team,
           quizState: QuizState,
@@ -360,40 +527,36 @@ final class TeamControllerView(implicit
 
         <.form(
           ^.className := "free-text-answer-form",
+          ^.onSubmit ==> { (e: ReactEventFromHtml) =>
+            e.preventDefault()
+            val answer = freeTextAnswerInputRef().valueOrDefault.trim
+            val alreadySubmittedThisValue = maybeCurrentSubmission.exists { submission =>
+              submission.value match {
+                case SubmissionValue.FreeTextAnswer(`answer`) => true
+                case _                                        => false
+              }
+            }
+            if (!canSubmitResponse || state.isSubmitting || answer.isEmpty || alreadySubmittedThisValue) {
+              Callback.empty
+            } else {
+              submitResponse(SubmissionValue.FreeTextAnswer(answer))
+            }
+          },
           Bootstrap.FormGroup(
             <.label(i18n("app.enter-your-answer"), ":"),
             <.div(
               TextInput(
                 ref = freeTextAnswerInputRef,
                 name = "answer",
-                defaultValue = defaultValue,
                 focusOnMount = true,
-                disabled = !canSubmitResponse || textAlwaysDisabled,
-                listener = { newValue =>
-                  $.forceUpdate.runNow() // To update OrderItem buttons
-                },
+                disabled = !canSubmitResponse || state.isSubmitting,
                 extraTagMods = Seq(^.autoComplete := "off"),
               )
             ),
           ),
           <.div(
-            Bootstrap.Button(Variant.primary, Size.sm, tpe = "submit")(
-              ^.disabled := !canSubmitResponse,
-              ^.onClick ==> { (e: ReactEventFromInput) =>
-                e.preventDefault()
-                val answer = freeTextAnswerInputRef().valueOrDefault
-                val alreadySubmittedThisValue = maybeCurrentSubmission.exists { submission =>
-                  submission.value match {
-                    case SubmissionValue.FreeTextAnswer(`answer`) => true
-                    case _                                        => false
-                  }
-                }
-                if (answer.isEmpty || alreadySubmittedThisValue) {
-                  Callback.empty
-                } else {
-                  submitResponse(SubmissionValue.FreeTextAnswer(makeWhitespaceVisible(answer)))
-                }
-              },
+            Bootstrap.Button(Variant.primary, tpe = "submit")(
+              ^.disabled := !canSubmitResponse || state.isSubmitting,
               i18n("app.submit"),
             )
           ),
@@ -413,8 +576,10 @@ final class TeamControllerView(implicit
           },
         )
       }
+
       private def multipleAnswersForm(
           question: Question.MultipleAnswersBase,
+          state: State,
           subQuestions: Seq[String] = null,
       )(implicit
           team: Team,
@@ -433,6 +598,31 @@ final class TeamControllerView(implicit
 
         <.form(
           ^.className := "multiple-answers-form",
+          ^.onSubmit ==> { (e: ReactEventFromHtml) =>
+            e.preventDefault()
+
+            val answerTexts =
+              for (index <- question.answerStrings.indices)
+                yield multipleAnswersInputRefs.get(index).apply().valueOrDefault.trim
+            val answers = question.createAutogradedAnswers(answerTexts.map(makeWhitespaceVisible))
+
+            val alreadySubmittedThisValue = maybeCurrentSubmission.exists { submission =>
+              submission.value match {
+                case SubmissionValue.MultipleTextAnswers(`answers`) => true
+                case _                                              => false
+              }
+            }
+            if (
+              !canSubmitResponse || state.isSubmitting || answerTexts.forall(_.isEmpty) ||
+              alreadySubmittedThisValue
+            ) {
+              Callback.empty
+            } else {
+              submitResponse(
+                SubmissionValue.MultipleTextAnswers(answers)
+              )
+            }
+          },
           Bootstrap.FormGroup(
             <.label(i18n("app.enter-your-answers"), ":"), {
               for (index <- question.answerStrings.indices) yield {
@@ -449,7 +639,7 @@ final class TeamControllerView(implicit
                     ref = multipleAnswersInputRefs.get(index),
                     name = s"answer-$index",
                     focusOnMount = index == 0,
-                    disabled = !canSubmitResponse,
+                    disabled = !canSubmitResponse || state.isSubmitting,
                     extraTagMods = Seq(^.autoComplete := "off"),
                   ),
                 )
@@ -457,30 +647,8 @@ final class TeamControllerView(implicit
             }.toVdomArray,
           ),
           <.div(
-            Bootstrap.Button(Variant.primary, Size.sm, tpe = "submit")(
-              ^.disabled := !canSubmitResponse,
-              ^.onClick ==> { (e: ReactEventFromInput) =>
-                e.preventDefault()
-
-                val answerTexts =
-                  for (index <- question.answerStrings.indices)
-                    yield multipleAnswersInputRefs.get(index).apply().valueOrDefault
-                val answers = question.createAutogradedAnswers(answerTexts.map(makeWhitespaceVisible))
-
-                val alreadySubmittedThisValue = maybeCurrentSubmission.exists { submission =>
-                  submission.value match {
-                    case SubmissionValue.MultipleTextAnswers(`answers`) => true
-                    case _                                              => false
-                  }
-                }
-                if (answerTexts.forall(_.isEmpty) || alreadySubmittedThisValue) {
-                  Callback.empty
-                } else {
-                  submitResponse(
-                    SubmissionValue.MultipleTextAnswers(answers)
-                  )
-                }
-              },
+            Bootstrap.Button(Variant.primary, tpe = "submit")(
+              ^.disabled := !canSubmitResponse || state.isSubmitting,
               i18n("app.submit"),
             )
           ),
@@ -507,7 +675,11 @@ final class TeamControllerView(implicit
         )
       }
 
-      private def orderItemsForm(question: Question.OrderItems)(implicit
+      private def orderItemsForm(
+          question: Question.OrderItems,
+          questionKey: String,
+          state: State,
+      )(implicit
           team: Team,
           quizState: QuizState,
       ): VdomNode = {
@@ -518,19 +690,24 @@ final class TeamControllerView(implicit
             case SubmissionValue.FreeTextAnswer(a) => Some(a)
             case _                                 => None
           }
+        val showSubmissionCorrectness =
+          question.onlyFirstGainsPoints || question.answerIsVisible(quizState.questionProgressIndex)
         val items =
-          maybeOrderItemsFromTextInput(question) orElse
-            maybeCurrentSubmissionText.map(_.map(question.itemFromCharacterCode)) getOrElse
-            question.itemsInAlphabeticalOrder
+          state.orderItemsOverride
+            .collect { case (`questionKey`, overrideItems) => overrideItems }
+            .orElse(
+              maybeCurrentSubmissionText
+                .filter(question.isValidAnswerString)
+                .map(_.map(question.itemFromCharacterCode))
+            )
+            .getOrElse(question.itemsInAlphabeticalOrder)
+        val currentOrderString = items.map(question.toCharacterCode).mkString
+        val alreadySubmittedThisOrder = maybeCurrentSubmissionText.contains(currentOrderString)
 
         <.div(
-          freeTextAnswerForm(
-            question,
-            defaultValue = items.map(question.toCharacterCode).mkString,
-            textAlwaysDisabled = true,
-          ),
+          ^.className := "order-items-form",
           if (canSubmitResponse) {
-            ReactBeautifulDnd.DragDropContext(onDragEndHandler = onDragEndHandler(items, question))(
+            ReactBeautifulDnd.DragDropContext(onDragEndHandler = onDragEndHandler(items, questionKey))(
               ReactBeautifulDnd.Droppable(droppableId = "droppable") { (provided, snapshot) =>
                 <.ul(
                   ^.className := "order-items-answer-buttons",
@@ -558,7 +735,7 @@ final class TeamControllerView(implicit
               }
             )
           } else {
-            <<.ifDefined(maybeCurrentSubmissionText) { submissionText =>
+            <<.ifDefined(maybeCurrentSubmissionText.filter(question.isValidAnswerString)) { submissionText =>
               val submittedItems = submissionText.map(question.itemFromCharacterCode)
               <.ul(
                 ^.className := "order-items-answer-buttons",
@@ -575,11 +752,43 @@ final class TeamControllerView(implicit
               )
             }
           },
+          <.div(
+            ^.className := "order-items-submit",
+            Bootstrap.Button(Variant.primary, tpe = "button")(
+              ^.disabled := !canSubmitResponse || state.isSubmitting || alreadySubmittedThisOrder,
+              ^.onClick --> submitResponse(SubmissionValue.FreeTextAnswer(currentOrderString)),
+              i18n("app.submit"),
+            ),
+          ),
+          <<.ifDefined(maybeCurrentSubmissionText) { currentSubmissionText =>
+            val formattedSubmission =
+              if (question.isValidAnswerString(currentSubmissionText)) {
+                currentSubmissionText
+                  .map(question.itemFromCharacterCode)
+                  .map(item => s"${question.toCharacterCode(item)}/ ${item.item}")
+                  .mkString(" → ")
+              } else {
+                currentSubmissionText
+              }
+            <.div(
+              ^.className := "you-submitted",
+              i18n("app.you-submitted"),
+              ": ",
+              <.span(
+                ^^.ifThen(showSubmissionCorrectness) {
+                  ^.className := (if (maybeCurrentSubmission.get.isCorrectAnswer == Some(true)) "correct"
+                                  else "incorrect")
+                },
+                formattedSubmission,
+              ),
+            )
+          },
         )
       }
+
       private def onDragEndHandler(
           items: Seq[Question.OrderItems.Item],
-          question: Question.OrderItems,
+          questionKey: String,
       ): OnDragEndHandler = { (sourceIndex, maybeDestinationIndex) =>
         if (maybeDestinationIndex.isDefined) {
           val destinationIndex = maybeDestinationIndex.get
@@ -591,28 +800,23 @@ final class TeamControllerView(implicit
             resultBuilder.toVector
           }
 
-          val newAnswerString = newItems.map(question.toCharacterCode).mkString
-          freeTextAnswerInputRef.apply().setValue(newAnswerString)
-        }
-      }
-
-      private def maybeOrderItemsFromTextInput(
-          question: Question.OrderItems
-      ): Option[Seq[Question.OrderItems.Item]] = {
-        val answerString = freeTextAnswerInputRef.apply().valueOrDefault
-        if (answerString != null && question.isValidAnswerString(answerString)) {
-          Some(answerString.map(question.itemFromCharacterCode))
-        } else {
-          None
+          $.modState(_.copy(orderItemsOverride = Some((questionKey, newItems)))).runNow()
         }
       }
 
       private def submitResponse(submissionValue: SubmissionValue)(implicit team: Team): Callback = {
-        Callback.future {
-          dispatcher
-            .dispatch(AppActions.AddSubmission(teamId = team.id, submissionValue = submissionValue))
-            .map(_ => Callback.empty)
-        }
+        $.modState(_.copy(isSubmitting = true)) >>
+          Callback {
+            dispatcher
+              .dispatch(AppActions.AddSubmission(teamId = team.id, submissionValue = submissionValue))
+              .onComplete { _ =>
+                logExceptions {
+                  if (isMounted) {
+                    $.modState(_.copy(isSubmitting = false)).runNow()
+                  }
+                }
+              }
+          }
       }
 
       private def showSubmissionForm(question: Question)(implicit quizState: QuizState): Boolean = {

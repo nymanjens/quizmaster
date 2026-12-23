@@ -26,7 +26,6 @@ final class SbadminLayout(implicit
     globalMessages: GlobalMessages,
     pageLoadingSpinner: PageLoadingSpinner,
     applicationDisconnectedIcon: ApplicationDisconnectedIcon,
-    pendingModificationsCounter: PendingModificationsCounter,
     user: User,
     i18n: I18n,
     quizConfig: QuizConfig,
@@ -70,7 +69,11 @@ final class SbadminLayout(implicit
           ^.style := js.Dictionary("marginBottom" -> 0),
           <.div(
             ^.className := "navbar-header",
-            Bootstrap.NavbarBrand(tag = router.anchorWithHrefTo(StandardPages.Root))(props.title),
+            if (state.isQuizMaster) {
+              Bootstrap.NavbarBrand(tag = router.anchorWithHrefTo(StandardPages.Root))(props.title)
+            } else {
+              Bootstrap.NavbarBrand(tag = <.span)(props.title)
+            },
             " ",
             pageLoadingSpinner(),
           ),
@@ -78,7 +81,6 @@ final class SbadminLayout(implicit
             <.ul(
               ^.className := "nav navbar-top-links navbar-right",
               applicationDisconnectedIcon(),
-              pendingModificationsCounter(),
               versionNavbar(),
               <.li(linkToPage(AppPages.TeamSelection, "Player input")),
               <.li(linkToPage(AppPages.Quiz, "Quiz view")),
@@ -111,9 +113,6 @@ final class SbadminLayout(implicit
           } else {
             <.ul(
               ^.className := "nav navbar-top-links navbar-right",
-              applicationDisconnectedIcon(),
-              pendingModificationsCounter(),
-              versionNavbar(),
               <.li(
                 <.a(
                   ^.id := "master-secret-prompt-link",
@@ -139,6 +138,7 @@ final class SbadminLayout(implicit
         // Page Content
         <.div(
           ^.id := "page-wrapper",
+          applicationDisconnectedIcon.banner(),
           <.div(
             ^.className := "container-fluid",
             Bootstrap.Row(

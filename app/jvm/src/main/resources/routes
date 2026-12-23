@@ -11,7 +11,7 @@ GET  /appwithoutcreds/                 hydro.controllers.StandardActions.reactAp
 # Internal API
 POST /scalajsapi/*path                 hydro.controllers.InternalApi.scalaJsApiPost(path: String)
 GET  /scalajsapi/*path                 hydro.controllers.InternalApi.scalaJsApiGet(path: String)
-GET  /websocket/hydropush/:updateToken/  hydro.controllers.InternalApi.hydroPushSocketWebsocket(updateToken)
+GET  /websocket/hydropush/             hydro.controllers.InternalApi.hydroPushSocketWebsocket
 
 # External API
 GET  /externalapi/healthcheck/         hydro.controllers.StandardActions.healthCheck
