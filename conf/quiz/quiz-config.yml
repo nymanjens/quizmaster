@@ -2,7 +2,7 @@
 # This file contains all fields that you might want to update when creating your own quiz.
 
 title: Demo quiz
-image: https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/OOUI_Talk_icon_-_Question_2.svg/1024px-OOUI_Talk_icon_-_Question_2.svg.png # optional
+image: https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/OOUI_Talk_icon_-_Question_2.svg/960px-OOUI_Talk_icon_-_Question_2.svg.png # optional
 author: Jens Nyman # Change this to your name
 instructionsOnFirstSlide: Please, don't look up the answers online
 masterSecret: quiz # Remove this line to allow anyone to access the master controls
@@ -90,7 +90,7 @@ rounds:
         questionDetail: (Royalty Free Music from Bensound)
         answer: Summer
         answerDetail: (By Bensound)
-        audio: https://www.bensound.com/bensound-music/bensound-summer.mp3
+        audio: https://raw.githubusercontent.com/nymanjens/quizmaster/master/conf/quiz/assets/music_round/bensound-summer.mp3
 
       # Special question type: Provide multiple answers
       - questionType: multipleAnswers
